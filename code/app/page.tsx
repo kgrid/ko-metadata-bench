@@ -1038,8 +1038,16 @@ function findabilityFacets(id: ObjectId, drafts: Drafts): FindabilityFacet[] {
     const parts = members.slice(0, 8).map((statement) => `${statementPresentation(graph, statement).human}: ${describe(statement.object, nextSeen)}`);
     return parts.join("; ") || term.humanLabel || "Nested resource";
   };
+  // A schema:PropertyValue identifier shows as "<schema:name or schema:propertyID>: <schema:value>"; any other identifier is described as before.
+  const identifierText = (term: CanonicalRdfTerm) => {
+    if (term.termType !== "BlankNode") return describe(term);
+    const member = (name: string) => graph.statements.find((statement) => statement.subject.id === term.id && statement.predicate.value === schema + name)?.object.value?.trim();
+    const isPropertyValue = graph.statements.some((statement) => statement.subject.id === term.id && statement.predicate.value === rdfType && statement.object.value === schema + "PropertyValue");
+    const label = member("name") || member("propertyID"), value = member("value");
+    return isPropertyValue && label && value ? `${label}: ${value}` : describe(term);
+  };
   const identityValues = [
-    ...graph.statements.filter((statement) => statement.subject.id === primary?.id && statement.predicate.value === schema + "identifier").map((statement) => `Identifier: ${describe(statement.object)}`),
+    ...graph.statements.filter((statement) => statement.subject.id === primary?.id && statement.predicate.value === schema + "identifier").map((statement) => `Identifier: ${identifierText(statement.object)}`),
     ...graph.statements.filter((statement) => statement.subject.id === primary?.id && statement.predicate.value === schema + "version").map((statement) => `Version: ${describe(statement.object)}`),
     ...graph.statements.filter((statement) => statement.subject.id === primary?.id && statement.predicate.value === schema + "additionalType").map((statement) => `Type: ${describe(statement.object)}`),
     ...(primary?.termType === "NamedNode" ? [`Canonical IRI: ${primary.value}`] : []),
