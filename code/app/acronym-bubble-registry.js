@@ -2,6 +2,8 @@
 export const ACRONYM_BUBBLE_REGISTRY = Object.freeze({
   DFU: "Diabetic Foot Ulcer",
   HBOT: "Hyperbaric Oxygen Therapy",
+  VTE: "Venous Thromboembolism",
+  DQM: "Digital Quality Measure",
 });
 
 export function acronymBubbleExpansion(acronym) {

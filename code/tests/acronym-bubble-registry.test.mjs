@@ -4,13 +4,18 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { ACRONYM_BUBBLE_REGISTRY, acronymBubbleExpansion } from "../app/acronym-bubble-registry.js";
 
-test("the first registry contains only the two approved written-out forms", () => {
+test("the registry contains only the approved written-out forms", () => {
   assert.deepEqual(ACRONYM_BUBBLE_REGISTRY, {
     DFU: "Diabetic Foot Ulcer",
     HBOT: "Hyperbaric Oxygen Therapy",
+    VTE: "Venous Thromboembolism",
+    DQM: "Digital Quality Measure",
   });
   assert.equal(acronymBubbleExpansion("DFU"), "Diabetic Foot Ulcer");
   assert.equal(acronymBubbleExpansion("HBOT"), "Hyperbaric Oxygen Therapy");
+  assert.equal(acronymBubbleExpansion("VTE"), "Venous Thromboembolism");
+  assert.equal(acronymBubbleExpansion("DQM"), "Digital Quality Measure");
+  assert.equal(acronymBubbleExpansion("KO"), null);
   assert.equal(acronymBubbleExpansion("dfu"), null);
   assert.equal(acronymBubbleExpansion("KA"), null);
   assert.equal(acronymBubbleExpansion("toString"), null);

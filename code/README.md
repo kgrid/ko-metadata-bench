@@ -143,17 +143,22 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,232 files from `CMS108KOf.zip` after
-excluding macOS archive bookkeeping. The embedded `metadata.json` is the
-original except that its two `valuesets/vsac-20251117/` entries were removed,
-because licensed VSAC value sets are not embedded.
+The two editions contain the same 1,297 files from `CMS108KOf_82e6799.zip`
+(made with `git archive` from KO commit 82e6799). The ZIP leaves out only
+`valuesets/vsac-20251117/`, because licensed VSAC value sets are never embedded;
+it includes `valuesets/cms-cutoff-c55c7058/`, CMS's public copies of the 53
+value sets (3 cut off at 1,000 codes). The embedded `metadata.json` is the
+original except that its two `valuesets/vsac-20251117/` entries were removed.
+The KO's `graphic.abstract.webp` and `graphic.logic.webp` give its card the
+Overview and Logic buttons. VTE and DQM have acronym bubbles; KO deliberately
+does not.
 Large text files are compressed in the build and read on demand. The file reader
 shows a bounded preview and the embedded export retains the full file.
 
 To refresh the package from its source ZIP, run from this directory:
 
 ```sh
-node scripts/update-embedded-kos.mjs /path/to/CMS108KOf.zip cms108-wip --single-object
+node scripts/update-embedded-kos.mjs /path/to/CMS108KOf_<commit>.zip cms108-<commit> --single-object
 npm run build
 ```
 
