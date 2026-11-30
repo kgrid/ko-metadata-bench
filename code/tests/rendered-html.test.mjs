@@ -544,7 +544,7 @@ test("ships a self-contained standalone HTML edition", async () => {
   assert.match(html, /typeMap=new Map/);
   assert.match(html, /statement\.predicate\.value!==RDF_TYPE/);
   assert.match(html, /term\.termType==="Literal"/);
-  assert.match(html, /getPredicatePresentation\(statement\.predicate\)\.human/);
+  assert.match(html, /statementPresentation\(graph,statement\)\.human/);
   assert.match(html, /Resetting will discard edits in progress\./);
   assert.doesNotMatch(html, /bar\.insertBefore\(n,controls\)|class="modified"|title="Modified"/);
   assert.doesNotMatch(html, /<div class="editor-bar"><i class="green"><\/i><span>\$\{s\.file\}<\/span>/);
