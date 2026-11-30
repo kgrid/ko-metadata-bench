@@ -143,8 +143,8 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,297 files from `CMS108KOf_be21363.zip`
-(made with `git archive` from KO commit be21363). The ZIP leaves out only
+The two editions contain the same 1,297 files from `CMS108KOf_e8bb6d4.zip`
+(made with `git archive` from KO commit e8bb6d4). The ZIP leaves out only
 `valuesets/vsac-20251117/`, because licensed VSAC value sets are never embedded;
 it includes `valuesets/cms-cutoff-c55c7058/`, CMS's public copies of the 53
 value sets (3 cut off at 1,000 codes). The embedded `metadata.json` is the
