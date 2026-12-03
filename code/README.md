@@ -143,8 +143,8 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,303 files from `CMS108KOf_963a123.zip`
-(made with `git archive --prefix=CMS108KOf/` from KO commit 963a123), byte for
+The two editions contain the same 1,303 files from `CMS108KOf_4504976.zip`
+(made with `git archive --prefix=CMS108KOf/` from KO commit 4504976), byte for
 byte, with no edits; `metadata.json` is the KO's own. Full VSAC value set
 expansions are licensed and are not part of the KO, so they are not in either
 edition; the KO describes them as an external dependency. The KO ships
@@ -155,6 +155,12 @@ Before loading, the ZIP passed the KO's `auxiliary/tools/check_package.sh`
 The KO's `graphic.abstract.webp` and `graphic.logic.webp` give its card the
 Overview and Logic buttons. VTE and DQM have acronym bubbles; KO deliberately
 does not.
+In the K view, the CMS108 card adds "Role in the measure", read from the KO's
+`auxiliary/aux-documentation/library-roles.json` (declared in `metadata.json`):
+each library's role, why it is included, the definitions it supplies with their
+CQL lines, and a walkthrough of the six denominator exclusions. Statuses are shown
+as the KO declares them; nothing says a library was evaluated. Workshop KOs have no
+such file, so their K view is unchanged.
 Large text files are compressed in the build and read on demand. The file reader
 shows a bounded preview and the embedded export retains the full file.
 

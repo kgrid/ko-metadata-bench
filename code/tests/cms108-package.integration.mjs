@@ -9,7 +9,7 @@ import { installEmbeddedText, previewEmbeddedText } from "../app/embedded-text.j
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const server = read("../app/generated-ko-data.ts");
 const standalone = read("../outputs/Knowledge-Object-Workbench.html");
-const attachmentDigest = "94f77c5a029bf02373b770b3a570ea5fc00ce1fcca4e5077837d50bb2a38fdfd";
+const attachmentDigest = "b6e104cc786ba0bbd4057d7e94d55f891659f9d904db452fb3cb32dff33a01ea";
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
 function literal(source, name) {

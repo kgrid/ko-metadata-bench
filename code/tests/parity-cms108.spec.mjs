@@ -132,4 +132,72 @@ for (const [edition, url] of [
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   });
+
+  test(`${edition} K view explains each library's role from library-roles.json, with CQL lines and a walkthrough`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    await page.getByRole("button", { name: "K exercise", exact: true }).click();
+    const card = page.locator("details").filter({ has: page.getByText("VTE Prophylaxis DQM KO", { exact: true }) }).first();
+    await card.locator(":scope > summary").click();
+    await expect(card.getByRole("region", { name: "Evidential Sources facet" })).toBeVisible();
+    const roles = card.getByRole("region", { name: "Role in the measure" });
+    await expect(roles).toBeVisible();
+    for (const [library, label] of [["CMS108FHIRVTEProphylaxis", "Main measure"], ["VTE", "Shared VTE logic"], ["TJCOverall", "Day-window helper"], ["CQMCommon", "Hospital definitions"], ["QICoreCommon", "Data and timing helpers"], ["FHIRHelpers", "Data type conversions"], ["SupplementalDataElements", "Supplemental reporting"]]) {
+      const article = roles.getByRole("article", { name: `${library} role` });
+      await expect(article.locator(".knowledgeRoleLabel, .knowledge-role-label")).toHaveText(label);
+      await expect(article.locator(".knowledgeRoleSentence, .knowledge-role-sentence")).toBeVisible();
+    }
+    const sde = roles.getByRole("article", { name: "SupplementalDataElements role" });
+    await expect(sde).toContainText("Used by a population");
+    await expect(sde).toContainText("Computed by the CLI");
+    await expect(sde).toContainText("no (calculateSDEs: false at src/cli/evaluation-config.json:10, passed to the engine at cli:259)");
+    // The only such word is in the KO's own negation, which the section shows under "How these roles were checked".
+    const shownText = (await roles.innerText()).replace("Nothing in this file says a library was evaluated in a run.", "");
+    expect(shownText).not.toMatch(/\b(evaluated|executed|ran)\b|\bwas run\b/i);
+    const fhirHelpers = roles.getByRole("article", { name: "FHIRHelpers role" });
+    await fhirHelpers.getByText("Definitions it supplies", { exact: true }).click();
+    await expect(fhirHelpers.getByText("These lines show where a translator-inserted conversion's expression sits, not a call written in the CQL.")).toBeVisible();
+    await expect(roles.getByRole("article", { name: "CMS108 value sets role" })).toContainText("Code lists the rules check against, not a CQL library. See CONFIG → Value sets.");
+
+    const tjc = roles.getByRole("article", { name: "TJCOverall role" });
+    await tjc.getByText("Why CMS108 includes it", { exact: true }).click();
+    await expect(tjc.getByText("Its day-of-or-day-after window sets the timing in two exclusions", { exact: false })).toBeVisible();
+    await tjc.getByText("Definitions it supplies", { exact: true }).click();
+    await tjc.getByRole("button", { name: "Where can I see that?" }).click();
+    const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" });
+    await expect(dialog).toBeVisible();
+    const defined = dialog.getByRole("region", { name: "Defined at: src/cql/TJCOverall.cql:55-56" });
+    await expect(defined.locator("[data-line].rolesHighlight, [data-line].roles-highlight")).toHaveCount(2);
+    await expect(defined.locator("[data-line='55']")).toContainText("define fluent function calendarDayOfOrDayAfter");
+    const calling = dialog.getByRole("region", { name: "Calling lines in the main library" });
+    await expect(calling.locator("[data-line]")).toHaveCount(9);
+    await expect(calling.locator("[data-line='93']")).toContainText("calendarDayOfOrDayAfter");
+    await defined.getByRole("button", { name: "Open full file" }).click();
+    const viewer = page.getByRole("dialog", { name: /TJCOverall\.cql/ });
+    await expect(viewer.locator("mark.knowledgePassageHighlight").first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("button", { name: /^2\. Encounter With ICU Location Stay 1 Day Or More/ }).click();
+    const walk = dialog.getByRole("navigation", { name: "Walkthrough" });
+    await expect(walk.locator(".rolesHop, .roles-hop")).toHaveCount(4);
+    await expect(walk.locator("li.onPath, li.on-path")).toHaveCount(1);
+    await expect(walk.locator("li.offPath, li.off-path")).toHaveCount(5);
+    await walk.getByRole("button", { name: /^Look up the room/ }).click();
+    await expect(dialog.getByRole("region", { name: "Called at: src/cql/CMS108FHIRVTEProphylaxis.cql:90" }).locator("[data-line='90']")).toContainText("getLocation");
+    await expect(dialog.getByRole("region", { name: "Defined at (CQMCommon): src/cql/CQMCommon.cql:446-449" }).locator("[data-line].rolesHighlight, [data-line].roles-highlight")).toHaveCount(4);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await roles.getByRole("button", { name: "Open CONFIG → Value sets" }).click();
+    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
+    await expect(config.getByRole("searchbox", { name: "Search value sets" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
 }

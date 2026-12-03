@@ -39,6 +39,7 @@ import { hasFhirTestCases } from "./fhir-case-explorer.js";
 import { FhirCaseExplorerView } from "./fhir-case-explorer-view";
 import { hasEvaluationConfig } from "./ko-config-explorer.js";
 import { KoConfigExplorerView } from "./ko-config-explorer-view";
+import { KoRolesDialog, KoRolesSection, rolesModelFor, type Passage, type RolesModel, type RolesTarget } from "./ko-roles-view";
 import { inflateSync } from "fflate";
 import { installEmbeddedText, previewEmbeddedText } from "./embedded-text.js";
 import { compressedTextOverrides, OBJECT_FOLDER_NAMES, OBJECT_DISPLAY_NAMES, annotationDestinationOverrides, EMBEDDED_ASSEMBLY, objectFileOverrides, objectBinaryOverrides, objectStaticAssetOverrides, documentProjectionOverrides } from "./generated-ko-data";
@@ -175,6 +176,12 @@ const evaluationConfigAvailability = new Map<ObjectId, boolean>();
 const hasConfigPanel = (id: ObjectId) => {
   if (!evaluationConfigAvailability.has(id)) evaluationConfigAvailability.set(id, hasEvaluationConfig(filesForObject(id), fhirCaseReader(id)));
   return evaluationConfigAvailability.get(id) === true;
+};
+// Library roles (a library-roles.json declared in metadata.json): only those objects get "Role in the measure" in the K view.
+const koRolesModels = new Map<ObjectId, RolesModel | null>();
+const rolesModelForObject = (id: ObjectId) => {
+  if (!koRolesModels.has(id)) koRolesModels.set(id, rolesModelFor(filesForObject(id), fhirCaseReader(id)));
+  return koRolesModels.get(id) ?? null;
 };
 const resourceDiscoveryByObject = Object.freeze(Object.fromEntries(EMBEDDED_RESOURCE_IDS.map((id) => [id, discoverResourceMap({
   files: filesForObject(id),
@@ -2606,7 +2613,11 @@ export default function Home() {
   const [leftFile, setLeftFile] = useState<FileName>(FILTERED_FILES[0]);
   const [drafts, setDrafts] = useState<Drafts>({});
   const [activeExercise, setActiveExercise] = useState<"K" | "F" | "A" | "I" | "R" | null>(null);
-  const [openKnowledgeSubgraph, setOpenKnowledgeSubgraph] = useState<{ objectId: ObjectId; model: ReturnType<typeof projectKnowledgeViewModel>; metadata: Record<string, unknown> | null } | null>(null);
+  const [openKnowledgeSubgraph, setOpenKnowledgeSubgraph] = useState<{ objectId: ObjectId; model: ReturnType<typeof projectKnowledgeViewModel>; metadata: Record<string, unknown> | null } | null>(null)
+  const [rolesDialog, setRolesDialog] = useState<{ objectId: ObjectId; target: RolesTarget | null } | null>(null);
+  const [rolesFile, setRolesFile] = useState<{ objectId: ObjectId; file: string; passage: Passage } | null>(null);
+  const [rolesConfig, setRolesConfig] = useState<ObjectId | null>(null);
+  const [rolesFhirCase, setRolesFhirCase] = useState<{ objectId: ObjectId; caseId: string } | null>(null);;
   const [searchQuery, setSearchQuery] = useState("");
   const [submittedSearchQuery, setSubmittedSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<SearchResult[] | null>(null);
@@ -2754,9 +2765,14 @@ export default function Home() {
                   <div className="knowledgeFacetContent">{model.elements.filter((element: { evidentialBasis: unknown[] }) => element.evidentialBasis.length).map((element: { identifier: string; index: number; name: string; evidentialBasis: unknown[] }) => <section className="knowledgeEvidenceGroup knowledgeEvidenceMapRow" aria-label={`Evidence for ${element.name}`} key={`${element.identifier}-${element.index}`}><h3>Evidence for {element.name}</h3><span>{element.evidentialBasis.length} {element.evidentialBasis.length === 1 ? "source" : "sources"}</span></section>)}{model.koEvidentialBasis.length > 0 && <section className="knowledgeKoEvidence knowledgeEvidenceMapRow" aria-label="Evidence for this KO"><h3>Evidence for this KO</h3><span>{model.koEvidentialBasis.length} {model.koEvidentialBasis.length === 1 ? "source" : "sources"}</span></section>}{!model.evidenceCount && <p className="knowledgeEmptyState">No evidential basis declared anywhere in this KO.</p>}</div>
                 </div></section>
                 {model.dependencyCount !== null && <section className={`facetRow knowledgeFacetRow ${model.dependencyCount ? "declared" : "missing"}`} aria-label="KO Dependencies facet"><span className="facetNumber">3</span><div className="facetCopy"><div className="knowledgeFacetHeading"><strong>KO Dependencies</strong><span>{model.dependencyCount} {model.dependencyCount === 1 ? "KO" : "KOs"}</span></div><small className="knowledgeFacetDescription">Knowledge Objects incorporated by this assembly</small><div className="knowledgeFacetContent">{dependencyNames.length ? <ul className="knowledgeDependencyList">{dependencyNames.map((name: string) => <li key={name}>{name}</li>)}</ul> : <p className="knowledgeEmptyState">No KO dependencies declared.</p>}</div></div></section>}
+                {rolesModelForObject(objectId) && <KoRolesSection model={rolesModelForObject(objectId)!} configAvailable={hasConfigPanel(objectId)} onSelect={(target) => setRolesDialog({ objectId, target })} onOpenWalkthrough={() => setRolesDialog({ objectId, target: null })} onOpenConfig={() => setRolesConfig(objectId)} />}
               </div>
             </details>;
           })}</div>
+          {rolesDialog && rolesModelForObject(rolesDialog.objectId) && createPortal(<KoRolesDialog key={JSON.stringify(rolesDialog.target)} objectName={objectName(rolesDialog.objectId)} model={rolesModelForObject(rolesDialog.objectId)!} read={fhirCaseReader(rolesDialog.objectId)} initialTarget={rolesDialog.target} onClose={() => setRolesDialog(null)} onOpenFile={(file, passage) => setRolesFile({ objectId: rolesDialog.objectId, file, passage })} />, document.body)}
+          {rolesFile && createPortal(<KnowledgeGraphImplementationDialog objectId={rolesFile.objectId} file={rolesFile.file} passage={rolesFile.passage} onClose={() => setRolesFile(null)} />, document.body)}
+          {rolesConfig !== null && createPortal(<KoConfigExplorerView objectName={objectName(rolesConfig)} paths={filesForObject(rolesConfig)} read={fhirCaseReader(rolesConfig)} runnerAvailable={Boolean(runnerAvailabilityByObject[rolesConfig]?.available)} initialTab="terminology" onClose={() => setRolesConfig(null)} onOpenCase={(caseId) => { const objectId = rolesConfig; setRolesConfig(null); setRolesFhirCase({ objectId, caseId }); }} />, document.body)}
+          {rolesFhirCase && createPortal(<FhirCaseExplorerView objectName={objectName(rolesFhirCase.objectId)} paths={filesForObject(rolesFhirCase.objectId)} read={fhirCaseReader(rolesFhirCase.objectId)} onClose={() => setRolesFhirCase(null)} initialCaseId={rolesFhirCase.caseId} />, document.body)}
         </section>
       ) : activeExercise === "F" ? (
         <section className="searchExercise" aria-label="Findability exercise">

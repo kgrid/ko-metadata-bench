@@ -9,7 +9,7 @@ import {
   resultText, sdeText, searchValueSets, sourceText, truncatedText, valueSetCountText,
 } from "./ko-config-explorer.js";
 
-type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; runnerAvailable: boolean; onClose: () => void; onOpenCase: (caseId: string) => void };
+type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; runnerAvailable: boolean; onClose: () => void; onOpenCase: (caseId: string) => void; initialTab?: Tab };
 type Tab = "overview" | "terminology" | "limitation" | "dependency";
 type Source = { file: string; line: number | null };
 type Mismatch = { case_id: string; case_number: number; description: string; reason: string; expected_counts: Record<string, unknown>; actual_counts?: Record<string, unknown>; source: Source };
@@ -22,10 +22,10 @@ type Caveat = { title: string; url: string; text: string };
 const Src = ({ source }: { source: Source }) => <small className="cfgSource">{L.source}: <code>{sourceText(source)}</code></small>;
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div><dt>{label}</dt><dd>{children}</dd></div>;
 
-export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable, onClose, onOpenCase }: Props) {
+export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable, onClose, onOpenCase, initialTab }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const model = useMemo(() => buildConfigModel(paths, read), [paths, read]);
-  const [tab, setTab] = useState<Tab>("overview");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "overview");
   const [query, setQuery] = useState("");
   const [codeInput, setCodeInput] = useState("");
   const [lookup, setLookup] = useState<ReturnType<typeof lookupCode> | null>(null);

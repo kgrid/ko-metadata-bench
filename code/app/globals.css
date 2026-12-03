@@ -2218,3 +2218,62 @@ textarea:focus { outline-offset: -3px; }
   min-width: 0;
 }
 .filesReturnButton[hidden] { display: none; }
+/* K view: "Role in the measure" (only for objects that declare a library-roles.json). */
+.knowledgeRoles { display: grid; gap: 7px; margin-top: 7px; padding: 9px 10px; border: 1px solid #c9bcd8; border-radius: 10px; background: #fbf9fd; }
+.knowledgeRolesHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.knowledgeRolesHead h3 { margin: 0; color: #42265e; font-size: 12px; }
+.knowledgeRolesNote { margin: 0; color: #54545a; font-size: 11px; line-height: 1.45; }
+.knowledgeRolesNote code, .knowledgeRoleOther code { overflow-wrap: anywhere; font-size: 10px; }
+.knowledgeRolesWalk, .knowledgeRoleSee { padding: 3px 9px; border: 1px solid #8e8e93; border-radius: 999px; background: #fff; color: #3a3a3c; font-size: 10px; font-weight: 650; cursor: pointer; }
+.knowledgeRolesWalk:hover, .knowledgeRoleSee:hover { background: #f5f1f8; }
+.knowledgeRoleList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.knowledgeRoleCard { min-width: 0; padding: 8px 10px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
+.knowledgeRoleCard > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.knowledgeRoleLabel { color: #1d1d1f; font-size: 12px; }
+.knowledgeRoleCard > header span { color: #54545a; font-size: 11px; font-weight: 600; }
+.knowledgeRoleCard > header small { color: #6e6e73; font-size: 10px; }
+.knowledgeRoleSentence, .knowledgeRoleLabelNote { margin: 5px 0 0; color: #1d1d1f; font-size: 11px; line-height: 1.45; }
+.knowledgeRoleLabelNote { color: #54545a; }
+.knowledgeRoleStatus { display: grid; gap: 2px; margin: 6px 0 0; font-size: 10px; }
+.knowledgeRoleStatus > div { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); gap: 8px; }
+.knowledgeRoleStatus dt { color: #6e6e73; font-weight: 650; }
+.knowledgeRoleStatus dd { margin: 0; color: #1d1d1f; }
+.knowledgeRoleMore { margin-top: 5px; font-size: 11px; }
+.knowledgeRoleMore > summary { color: #42265e; font-weight: 650; cursor: pointer; }
+.knowledgeRoleMore ul { margin: 4px 0 0; padding-left: 18px; line-height: 1.45; }
+.knowledgeRoleMore h4 { margin: 6px 0 0; font-size: 11px; }
+.knowledgeRoleTable { width: 100%; margin-top: 4px; border-collapse: collapse; font-size: 10px; }
+.knowledgeRoleTable th, .knowledgeRoleTable td { padding: 4px 5px; border-bottom: 1px solid #e5e5ea; text-align: left; vertical-align: top; }
+.knowledgeRoleTable th { color: #6e6e73; font-weight: 650; }
+.knowledgeRoleTranslator { margin: 4px 0; padding: 5px 7px; border-left: 3px solid #b58ccf; background: #f5f1f8; color: #3a3a3c; font-size: 11px; }
+.rolesCite { padding: 0 3px; border: 0; border-radius: 4px; background: #efe8f5; color: #42265e; font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .92em; cursor: pointer; }
+.rolesCite:hover { background: #e0d2ec; }
+.rolesDialog .rolesBody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); }
+.rolesWalk { min-height: 0; overflow: auto; padding: 14px; border-right: 1px solid #d2d2d7; background: #fafafa; }
+.rolesWalk h3, .rolesLines h3 { margin: 0 0 8px; font-size: 14px; font-weight: 650; }
+.rolesStep { display: grid; gap: 2px; width: 100%; margin: 0 0 6px; padding: 7px 9px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; color: #1d1d1f; text-align: left; font: inherit; font-size: 12px; cursor: pointer; }
+.rolesStep small { color: #6e6e73; font-size: 11px; }
+.rolesStep[aria-pressed="true"] { border-color: #6e4295; box-shadow: 0 0 0 2px #d6c2e6; }
+.rolesStep.onPath, .rolesExclusions > li.onPath > .rolesStep { border-color: #6e4295; background: #f5f1f8; }
+.rolesExclusions, .rolesHops { margin: 0; padding: 0; list-style: none; }
+.rolesExclusions > li.offPath > .rolesStep { opacity: .45; }
+.rolesHops { margin: 0 0 8px 14px; padding-left: 8px; border-left: 2px solid #6e4295; }
+.rolesHop { background: #fbf9fd; }
+.rolesWalkNote { margin: 8px 0 0; color: #54545a; font-size: 11px; line-height: 1.45; }
+.rolesLines { min-height: 0; overflow: auto; padding: 14px 18px; }
+.rolesSubtitle { margin: 0 0 8px; color: #6e6e73; font-size: 12px; }
+.rolesLines > p { font-size: 13px; line-height: 1.45; }
+.rolesExcerpt { margin: 10px 0; }
+.rolesExcerpt h4 { margin: 0 0 4px; font-size: 12px; font-weight: 650; }
+.rolesExcerpt pre { margin: 0; padding: 8px 0; overflow: auto; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; font-size: 12px; line-height: 1.5; }
+.rolesLine { display: block; padding: 0 10px; white-space: pre; }
+.rolesHighlight { background: #fff1b8; }
+.rolesLineNo { display: inline-block; width: 4ch; margin-right: 10px; color: #8e8e93; text-align: right; user-select: none; }
+.rolesFileAction { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 5px; }
+.rolesFileAction small, .rolesHint { color: #6e6e73; font-size: 12px; }
+@media (max-width: 700px) {
+  .rolesDialog .rolesBody { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow: auto; }
+  .rolesWalk { border-right: 0; border-bottom: 1px solid #d2d2d7; overflow: visible; }
+  .rolesLines { overflow: visible; }
+  .knowledgeRoleStatus > div { grid-template-columns: 1fr; gap: 0; }
+}
