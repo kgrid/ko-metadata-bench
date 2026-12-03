@@ -143,13 +143,15 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,297 files from `CMS108KOf_f32a686.zip`
-(made with `git archive` from KO commit f32a686). The ZIP leaves out only
-`valuesets/vsac-20251117/`, because licensed VSAC value sets are never embedded;
-it includes `valuesets/cms-cutoff-c55c7058/`, CMS's public copies of the 53
-value sets (3 cut off at 1,000 codes). The embedded `metadata.json` is the
-original except that its two `valuesets/vsac-20251117/` entries were removed,
-so `CMS108_Value_Sets` points only to `valuesets/cms-cutoff-c55c7058/`.
+The two editions contain the same 1,302 files from `CMS108KOf_932242c.zip`
+(made with `git archive --prefix=CMS108KOf/` from KO commit 932242c), byte for
+byte, with no edits; `metadata.json` is the KO's own. Full VSAC value set
+expansions are licensed and are not part of the KO, so they are not in either
+edition; the KO describes them as an external dependency. The KO ships
+`valuesets/cms-cutoff-c55c7058/`, CMS's public copies of the 53 value sets
+(3 cut off at 1,000 codes; known limitation: 139 of 140 test cases match).
+Before loading, the ZIP passed the KO's `auxiliary/tools/check_package.sh`
+(no VSAC files, no VSAC hashes, no claim that full VSAC is included).
 The KO's `graphic.abstract.webp` and `graphic.logic.webp` give its card the
 Overview and Logic buttons. VTE and DQM have acronym bubbles; KO deliberately
 does not.
