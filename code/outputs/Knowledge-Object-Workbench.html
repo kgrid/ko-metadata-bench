@@ -777,7 +777,7 @@ function koMethod(objectId){const source=value(objectId,"findability.metadata.tx
 function koNotebooks(objectId){try{const metadata=JSON.parse(value(objectId,"metadata.json")),documents=metadata["koio:hasDocumentation"]??metadata.hasDocumentation,entries=Array.isArray(documents)?documents:documents&&typeof documents==="object"?[documents]:[],root=String(metadata["@id"]??""),githubBase=/^https:\/\/github\.com\/[^/]+\/[^/]+\/tree\/[^/]+\/.+$/.test(root)?root.replace("/tree/","/blob/"):"";return entries.flatMap(entry=>{const path=String(entry?.["@id"]??"").replace(/^\.\//,""),types=Array.isArray(entry?.["@type"])?entry["@type"]:[entry?.["@type"]];if(!types.some(type=>typeof type==="string"&&type.includes("Notebook"))||!/^[^?#]+\.(?:ipynb|jsnb)$/i.test(path)||path.split("/").some(part=>!part||part===".."))return[];const kind=types.includes("Binder Notebook")?"Binder":types.includes("Google Colab Notebook")?"Colab":types.includes("Scribbler Notebook")?"Scribbler":null;if(!kind)return[];let href="";if(kind==="Scribbler"){const declared=entry?.["schema:potentialAction"]?.["schema:target"]?.["schema:urlTemplate"];if(typeof declared==="string")try{const url=new URL(declared);if(url.protocol==="https:"&&url.hostname==="app.scribbler.live")href=url.href}catch{}}else if(githubBase)href=githubBase+"/"+path.split("/").map(encodeURIComponent).join("/");return[{kind,path,href}]}).sort((a,b)=>["Binder","Colab","Scribbler"].indexOf(a.kind)-["Binder","Colab","Scribbler"].indexOf(b.kind))}catch{return[]}}
 document.head.insertAdjacentHTML("beforeend",`<style>.ko-notebook-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-left:auto}.ko-notebook-actions .ko-summary-specs-button{box-sizing:border-box;width:64px;margin-left:0;text-align:center;text-decoration:none}</style>`);
 function renderKoSummary(objectId){const notebooks=koNotebooks(objectId),facts=[...(filesForObject(objectId).includes("index.html")?[["Information Page","A fully metadata-driven overview"]]:[]),["Size",formatKoSize(koByteSize(objectId))],["Knowledge Elements",koKnowledgeElementCount(objectId)],["Method",koMethod(objectId)],["Interactive Notebooks",String(notebooks.length)]],fullCksFile=fullCksDocumentFileStandalone(filesForObject(objectId)),projection=fullCksFile?documentProjectionForStandalone(objectId,fullCksFile):null;return`<div class="facet-list ko-summary-facet-list">${facts.map(([label,fact],index)=>`<div class="facet-row declared"><span class="facet-number">${index+1}</span><span class="facet-copy"><strong>${escapeHtml(label)}</strong>${fact?`<small>${escapeHtml(fact)}</small>`:""}</span>${label==="Information Page"?`<button type="button" class="ko-summary-specs-button" data-ko-information aria-label="Open ${escapeHtml(objectName(objectId))} information page">Information</button>`:""}${label==="Knowledge Elements"&&projection?.sanitizedHtml?`<button type="button" class="ko-summary-specs-button" data-ko-specs aria-label="Open ${escapeHtml(objectName(objectId))} full CKS specification">Specs</button>`:""}${label==="Interactive Notebooks"?`<span class="ko-notebook-actions">${notebooks.filter(notebook=>notebook.href).map(notebook=>`<a class="ko-summary-specs-button" href="${escapeHtml(notebook.href)}" target="_blank" rel="noopener noreferrer" aria-label="${notebook.kind==="Scribbler"?"Launch":"Open"} ${escapeHtml(objectName(objectId))} ${notebook.kind} notebook">${notebook.kind}</a>`).join("")}</span>`:""}</div>`).join("")}</div>`}
-function renderKoShade(objectId,compact=false){const overview=graphicAbstractFile(filesForObject(objectId)),logic=graphicLogicFile(filesForObject(objectId)),runner=runnerAvailabilityByObject[objectId],runnerReason=runner?.validationError||"No browser Runner is supplied by this knowledge object.";return`<details class="ko-object-shade" data-ko-object="${objectId}"><summary><strong${objectNameTooltip(objectId)}>${escapeHtml(objectName(objectId))}</strong>${overview?`<button type="button" class="ko-shade-graphic" data-ko-graphic="overview" aria-label="Open ${escapeHtml(objectName(objectId))} overview">Overview</button>`:""}${logic?`<button type="button" class="ko-shade-graphic" data-ko-graphic="logic" aria-label="Open ${escapeHtml(objectName(objectId))} logic">Logic</button>`:""}<button type="button" class="ko-shade-graphic ko-shade-run" data-ko-run aria-label="${runner?.available?`Run ${escapeHtml(objectName(objectId))}`:`${escapeHtml(objectName(objectId))} Runner unavailable`}" title="${escapeHtml(runner?.available?"Run this knowledge object's declared browser operation":runnerReason)}"${runner?.available?"":" disabled"}>Run</button><button type="button" class="ko-shade-file-count" aria-label="Open ${escapeHtml(objectName(objectId))} files">${filesForObject(objectId).length} Files</button></summary>${renderKoSummary(objectId)}</details>`}
+function renderKoShade(objectId,compact=false){const overview=graphicAbstractFile(filesForObject(objectId)),logic=graphicLogicFile(filesForObject(objectId)),runner=runnerAvailabilityByObject[objectId],runnerReason=runner?.validationError||"No browser Runner is supplied by this knowledge object.";return`<details class="ko-object-shade" data-ko-object="${objectId}"><summary${hasFhirDataStandalone(objectId)?' class="has-fhir-data"':""}><strong${objectNameTooltip(objectId)}>${escapeHtml(objectName(objectId))}</strong>${hasFhirDataStandalone(objectId)?`<button type="button" class="ko-shade-graphic ko-shade-fhir" data-ko-fhir aria-label="Open ${escapeHtml(objectName(objectId))} FHIR test data">FHIR Data</button>`:""}${overview?`<button type="button" class="ko-shade-graphic" data-ko-graphic="overview" aria-label="Open ${escapeHtml(objectName(objectId))} overview">Overview</button>`:""}${logic?`<button type="button" class="ko-shade-graphic" data-ko-graphic="logic" aria-label="Open ${escapeHtml(objectName(objectId))} logic">Logic</button>`:""}<button type="button" class="ko-shade-graphic ko-shade-run" data-ko-run aria-label="${runner?.available?`Run ${escapeHtml(objectName(objectId))}`:`${escapeHtml(objectName(objectId))} Runner unavailable`}" title="${escapeHtml(runner?.available?"Run this knowledge object's declared browser operation":runnerReason)}"${runner?.available?"":" disabled"}>Run</button><button type="button" class="ko-shade-file-count" aria-label="Open ${escapeHtml(objectName(objectId))} files">${filesForObject(objectId).length} Files</button></summary>${renderKoSummary(objectId)}</details>`}
 function renderKnowledgeObjects(){return`<section class="knowledge-objects-exercise" aria-label="Knowledge Objects explorer"><div class="view-sticky-controls"><div class="view-title"><div class="ko-instrument-mark">KOs</div><h2>Knowledge Objects</h2></div><p>Explore contents and capabilities</p></div><div class="ko-grid">${objectIds.map(id=>renderKoShade(id,true)).join("")}</div></section>`}
 function mountKoExplorers(){workspace.querySelectorAll(".ko-explorer").forEach(explorer=>{const objectId=Number(explorer.dataset.koObject),canvas=explorer.querySelector("canvas"),name=explorer.querySelector(".ko-reader strong"),meta=explorer.querySelector(".ko-reader-title small"),code=explorer.querySelector(".ko-reader code"),compact=explorer.classList.contains("compact"),objectFiles=filesForObject(objectId),layeredFiles=fileLayers.map(layer=>({...layer,files:objectFiles.filter(file=>fileLayerId(file)===layer.id)}));let selected=explorer.dataset.selectedFile;const geometry=box=>{const scale=Math.min(box.width,box.height)*.46,core=scale*.18,gap=Math.max(1.4,scale*.012),ringWidth=(scale-core-gap*(fileLayers.length+1))/fileLayers.length;return{scale,core,gap,ringWidth}},draw=()=>{const context=canvas.getContext("2d"),box=canvas.getBoundingClientRect(),ratio=devicePixelRatio||1,width=box.width,height=box.height,cx=width/2,cy=height/2,{core,gap,ringWidth}=geometry(box),labelFontSize=compact?7:9;canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);context.setTransform(ratio,0,0,ratio,0,0);context.clearRect(0,0,width,height);context.font="650 "+labelFontSize+'px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif';context.textAlign="center";context.textBaseline="middle";let focusedUsesDots=false;layeredFiles.forEach((layer,layerIndex)=>{const inner=core+gap+layerIndex*(ringWidth+gap),outer=inner+ringWidth,middleRadius=(inner+outer)/2,labelGap=Math.min(1.55,Math.max(.42,(context.measureText(layer.label).width+7)/middleRadius)),arcStart=-Math.PI/2+labelGap/2,arcSpan=Math.PI*2-labelGap,arcEnd=arcStart+arcSpan;context.beginPath();context.arc(cx,cy,outer,arcStart,arcEnd);context.arc(cx,cy,inner,arcEnd,arcStart,true);context.closePath();context.fillStyle="#e7e7ea";context.fill();const step=arcSpan/Math.max(layer.files.length,1),halfBrick=Math.min(step*.38,.27);layer.files.forEach((file,index)=>{const middle=arcStart+(index+.5)*step,isSelected=file===selected,selectedExpansion=isSelected?0.025:0,start=middle-halfBrick-selectedExpansion,end=middle+halfBrick+selectedExpansion;context.beginPath();context.arc(cx,cy,outer+(isSelected?2.5:0),start,end);context.arc(cx,cy,inner-(isSelected?2:0),end,start,true);context.closePath();context.fillStyle=isSelected?"#1d1d1f":layer.color;context.fill();if(isSelected){context.strokeStyle="#fff";context.lineWidth=3;context.stroke();context.strokeStyle="#1d1d1f";context.lineWidth=1.15;context.stroke()}else{context.strokeStyle="#f5f5f7";context.lineWidth=.8;context.stroke()}});drawRadialCategoryControlStandalone(context,cx,cy,middleRadius,layer.label,layer.color,focusedLayerId===layer.id,labelFontSize)});context.beginPath();context.arc(cx,cy,core-1,0,Math.PI*2);context.fillStyle="#2c2c2e";context.fill();context.textAlign="center";context.textBaseline="middle";const focusedLayer=focusedLayerId?layeredFiles.find(layer=>layer.id===focusedLayerId):null;if(focusedLayer){context.fillStyle="#fff";context.font="700 "+(compact?8:10)+"px -apple-system,BlinkMacSystemFont,\"SF Pro Text\",sans-serif";context.fillText("ALL",cx,cy-(focusedUsesDots?(compact?8:10):(compact?6:7)));context.fillStyle="#c7c7cc";context.font=(compact?6:7)+'px "SFMono-Regular",Menlo,monospace';context.fillText(focusedLayer.files.length+" "+focusedLayer.label.toUpperCase(),cx,cy+(focusedUsesDots?0:(compact?6:7)));if(focusedUsesDots){context.fillStyle="#fff";context.font="750 "+(compact?8:10)+'px "SFMono-Regular",Menlo,monospace';context.fillText(fileFormatTokenStandalone(selected),cx,cy+(compact?9:11))}}else{context.fillStyle="#c7c7cc";context.font=(compact?7:8)+'px "SFMono-Regular",Menlo,monospace';context.fillText(objectFiles.length+" FILES",cx,cy)}},update=()=>{const selectedLayer=fileLayer(selected);explorer.dataset.selectedFile=selected;name.textContent=selected;meta.textContent=selectedLayer.label+" · "+fileFormatLabel(selected);code.textContent=previewEmbeddedText(value(objectId,selected)||(objectBinaryOverrides[key(objectId,selected)]&&!/\.pdf$/i.test(selected)?"Binary file. Export the embedded KO to access the original.":""));const picker=explorer.querySelector("[data-ko-file-picker]");if(picker)picker.value=selected;draw()},select=event=>{const context=canvas.getContext("2d"),box=canvas.getBoundingClientRect(),cx=box.width/2,cy=box.height/2,x=event.clientX-box.left-cx,y=event.clientY-box.top-cy,{core,gap,ringWidth}=geometry(box),radius=Math.hypot(x,y),angle=Math.atan2(y,x),labelFontSize=compact?7:9;context.font="650 "+labelFontSize+'px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif';if(radius<=core){focusedLayerId=null;draw();return}for(let layerIndex=0;layerIndex<layeredFiles.length;layerIndex++){const layer=layeredFiles[layerIndex],inner=core+gap+layerIndex*(ringWidth+gap),outer=inner+ringWidth,middleRadius=(inner+outer)/2;if(radius<inner-2||radius>outer+2||!layer.files.length)continue;const labelGap=Math.min(1.55,Math.max(.42,(context.measureText(layer.label).width+7)/middleRadius)),arcStart=-Math.PI/2+labelGap/2,arcSpan=Math.PI*2-labelGap,step=arcSpan/layer.files.length,halfBrick=Math.min(step*.38,.27);for(let index=0;index<layer.files.length;index++){const middle=arcStart+(index+.5)*step,difference=Math.abs(Math.atan2(Math.sin(angle-middle),Math.cos(angle-middle)));if(difference<=halfBrick+.025){selected=layer.files[index];update();return}}}},keys=event=>{const navigationFiles=focusedLayerId?(layeredFiles.find(layer=>layer.id===focusedLayerId)?.files||[]):objectFiles,index=navigationFiles.indexOf(selected);if(!objectFiles.length)return;if(["Escape","0"].includes(event.key)){event.preventDefault();focusedLayerId=null;draw();return}const categoryIndex=Number(event.key)-1;if(categoryIndex>=0&&categoryIndex<fileLayers.length){event.preventDefault();focusedLayerId=fileLayers[categoryIndex].id;const categoryFiles=layeredFiles[categoryIndex].files;if(!categoryFiles.includes(selected)&&categoryFiles[0])selected=categoryFiles[0];update();return}if(["ArrowRight","ArrowDown"].includes(event.key)&&navigationFiles.length){event.preventDefault();selected=navigationFiles[(index+1+navigationFiles.length)%navigationFiles.length];update()}if(["ArrowLeft","ArrowUp"].includes(event.key)&&navigationFiles.length){event.preventDefault();selected=navigationFiles[(index-1+navigationFiles.length)%navigationFiles.length];update()}};canvas.addEventListener("pointerdown",select);canvas.addEventListener("keydown",keys);
   const picker=explorer.querySelector("[data-ko-file-picker]");
@@ -803,8 +803,331 @@ mountKoExplorers=function(){workspace.querySelectorAll(".ko-explorer").forEach(e
   picker?.addEventListener("change",()=>{selected=picker.value;update()});
   new ResizeObserver(draw).observe(canvas);update()})}
 function openGraphicAbstract(objectId,source){const backdrop=document.createElement("div");backdrop.className="graphic-abstract-backdrop";backdrop.innerHTML=`<section class="graphic-abstract-dialog" role="dialog" aria-modal="true" aria-labelledby="graphic-abstract-title"><header><div><span>Embedded graphic abstract</span><h2 id="graphic-abstract-title">${escapeHtml(objectName(objectId))}</h2></div><button type="button" aria-label="Close graphic abstract">×</button></header><div><img src="${source}" alt="${escapeHtml(objectName(objectId))} graphic abstract"></div><footer>Complete image · Embedded in this knowledge object</footer></section>`;const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};backdrop.addEventListener("mousedown",event=>{if(event.target===backdrop)close()});backdrop.querySelector("header button").addEventListener("click",close);document.addEventListener("keydown",escape);document.body.append(backdrop);backdrop.querySelector("header button").focus()}
+/* FHIR_CASE_EXPLORER_START */
+const FhirCaseExplorer = (() => {
+// Read-only explorer model for a knowledge object's FHIR test cases
+// (test/cases/<case id>/<resource>.json). Pure: no DOM, no React. Both
+// editions use this module; the standalone gets a synced copy
+// (scripts/sync-fhir-case-explorer.mjs). Every value shown comes from the
+// files as written: nothing is inferred, converted to another time zone, or
+// summarised into a clinical story.
+
+const FHIR_DATA_LABELS = Object.freeze({
+  button: "FHIR Data",
+  dialogKicker: "FHIR Test Data",
+  search: "Search test cases",
+  caseList: "Test cases",
+  tabSummary: "Case summary",
+  tabResources: "Resources",
+  tabDetail: "Resource detail",
+  description: "CMS test description (as written)",
+  facts: "Facts read from the files",
+  expected: "Expected test result (what CMS says the answer should be; not an input to the measure)",
+  expectedNote: "This MeasureReport is kept out of the resource list: the measure is not given it.",
+  datesNote: "Dates and times are shown exactly as written in the files.",
+  unresolved: "not in this case's files",
+  rawJson: "Raw JSON (as in the file)",
+});
+
+const POPULATION_LABELS = Object.freeze([
+  ["initial-population", "Initial Population"],
+  ["denominator", "Denominator"],
+  ["denominator-exclusion", "Denominator Exclusions"],
+  ["numerator", "Numerator"],
+]);
+
+/** @typedef {{ type: string, id: string, file: string, path: string, text: string, resource: any }} CaseResource */
+/** @typedef {{ code: string, label: string, count: any }} PopulationCount */
+/** @typedef {{ file: string, description: string, period: { start: string | null, end: string | null }, populations: PopulationCount[], text: string }} ExpectedResult */
+/** @typedef {{ id: string, resources: CaseResource[], expected: ExpectedResult | null, extraExpectedReports: string[], problems: { file: string, message: string }[] }} LoadedCase */
+/** @typedef {{ id: string, number: number | null, title: string, description: string, resourceCount: number }} CaseListItem */
+
+const CASE_FILE = /^test\/cases\/([^/]+)\/([^/]+\.json)$/;
+const TYPE_ORDER = ["Patient", "Encounter", "Condition", "Procedure", "MedicationAdministration", "MedicationRequest",
+  "ServiceRequest", "Observation", "Task", "Claim", "Coverage", "Location", "Organization", "Practitioner"];
+const DATE_TEXT = /^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?)?)?$/;
+
+function parseResource(text) {
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) && typeof value.resourceType === "string" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+// Case folders by path only: { caseId: [file names, sorted] }.
+function caseFolders(paths) {
+  const folders = new Map();
+  for (const path of paths) {
+    const match = CASE_FILE.exec(path);
+    if (!match) continue;
+    if (!folders.has(match[1])) folders.set(match[1], []);
+    folders.get(match[1]).push(match[2]);
+  }
+  for (const files of folders.values()) files.sort();
+  return folders;
+}
+
+// True when at least one case folder holds a file that parses as a FHIR resource.
+// Stops at the first one found, so it reads very little at page load.
+function hasFhirTestCases(paths, read) {
+  for (const [id, files] of caseFolders(paths)) {
+    for (const file of files) if (parseResource(read(`test/cases/${id}/${file}`) ?? "")) return true;
+  }
+  return false;
+}
+
+// MADiE's index: lines "Case # <n> - <uuid> = <title>". Entries without a folder are ignored by callers.
+function parseCaseIndex(text) {
+  const index = new Map();
+  for (const line of String(text ?? "").split(/\r?\n/)) {
+    const match = /^Case # (\d+) - ([0-9A-Za-z-]+) = (.*)$/.exec(line.trim());
+    if (match) index.set(match[2], { number: Number(match[1]), title: match[3].trim() });
+  }
+  return index;
+}
+
+function testCaseDescription(report) {
+  const extension = (report?.extension ?? []).find((item) => typeof item?.url === "string" && item.url.endsWith("cqfm-testCaseDescription"));
+  return typeof extension?.valueMarkdown === "string" ? extension.valueMarkdown : "";
+}
+
+function populationCounts(report) {
+  const counts = new Map();
+  for (const population of report?.group?.[0]?.population ?? []) {
+    const code = population?.code?.coding?.[0]?.code;
+    if (typeof code === "string") counts.set(code, population.count);
+  }
+  return POPULATION_LABELS.map(([code, label]) => ({ code, label, count: counts.has(code) ? counts.get(code) : null }));
+}
+
+// One case: input resources (never the MeasureReport) and the expected result, kept apart.
+/** @param {string[]} paths @param {(path: string) => string | undefined} read @param {string} caseId @returns {LoadedCase} */
+function loadCase(paths, read, caseId) {
+  const files = caseFolders(paths).get(caseId) ?? [];
+  const resources = [];
+  const expectedReports = [];
+  const problems = [];
+  for (const file of files) {
+    const path = `test/cases/${caseId}/${file}`;
+    const text = read(path) ?? "";
+    const resource = parseResource(text);
+    if (!resource) { problems.push({ file, message: "not a FHIR resource" }); continue; }
+    const entry = { type: resource.resourceType, id: typeof resource.id === "string" ? resource.id : "", file, path, text, resource };
+    if (resource.resourceType === "MeasureReport") expectedReports.push(entry);
+    else resources.push(entry);
+  }
+  const report = expectedReports[0] ?? null;
+  return {
+    id: caseId,
+    resources,
+    expected: report && {
+      file: report.file,
+      description: testCaseDescription(report.resource),
+      period: { start: report.resource.period?.start ?? null, end: report.resource.period?.end ?? null },
+      populations: populationCounts(report.resource),
+      text: report.text,
+    },
+    extraExpectedReports: expectedReports.slice(1).map((entry) => entry.file),
+    problems,
+  };
+}
+
+// The case list for the selector, ordered by MADiE case number, then by folder id.
+/** @param {string[]} paths @param {(path: string) => string | undefined} read @param {string} indexText @returns {CaseListItem[]} */
+function listCases(paths, read, indexText) {
+  const index = parseCaseIndex(indexText);
+  const cases = [];
+  for (const id of caseFolders(paths).keys()) {
+    const loaded = loadCase(paths, read, id);
+    if (!loaded.resources.length && !loaded.expected) continue;
+    const entry = index.get(id);
+    cases.push({ id, number: entry?.number ?? null, title: entry?.title ?? "", description: loaded.expected?.description ?? "", resourceCount: loaded.resources.length });
+  }
+  return cases.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.id.localeCompare(b.id));
+}
+
+/** @param {CaseListItem} item */
+function caseLabel(item) {
+  return `${item.number ?? "—"} · ${item.title || "(no title in README.txt)"}`;
+}
+
+/** @template {CaseListItem} T @param {T[]} cases @param {string} query @returns {T[]} */
+function filterCases(cases, query) {
+  const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return cases;
+  return cases.filter((item) => {
+    const haystack = `${item.number ?? ""} ${item.title} ${item.id} ${item.description}`.toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  });
+}
+
+// Whole calendar days between the dates as written (YYYY-MM-DD prefixes); no time-zone conversion.
+function calendarDaysAsWritten(start, end) {
+  const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(start ?? ""), b = /^(\d{4})-(\d{2})-(\d{2})/.exec(end ?? "");
+  if (!a || !b) return null;
+  return (Date.UTC(+b[1], +b[2] - 1, +b[3]) - Date.UTC(+a[1], +a[2] - 1, +a[3])) / 86_400_000;
+}
+
+const codingText = (coding) => typeof coding?.display === "string" && coding.display
+  ? `${coding.display} · ${coding.code ?? ""}`.replace(/ · $/, "")
+  : typeof coding?.code === "string" ? `${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""}` : "";
+const conceptText = (concept) => (concept?.coding ?? []).map(codingText).filter(Boolean).join("; ") || (typeof concept?.text === "string" ? concept.text : "");
+
+function typeOrder(type) {
+  const index = TYPE_ORDER.indexOf(type);
+  return index < 0 ? TYPE_ORDER.length : index;
+}
+
+/** @param {LoadedCase} loaded */
+function caseSummary(loaded) {
+  const patient = loaded.resources.find((entry) => entry.type === "Patient")?.resource;
+  const encounters = loaded.resources.filter((entry) => entry.type === "Encounter").map(({ id, resource }) => ({
+    id,
+    type: (resource.type ?? []).map(conceptText).filter(Boolean).join("; "),
+    class: codingText(resource.class),
+    status: typeof resource.status === "string" ? resource.status : "",
+    start: resource.period?.start ?? "",
+    end: resource.period?.end ?? "",
+    days: calendarDaysAsWritten(resource.period?.start, resource.period?.end),
+  }));
+  const counts = new Map();
+  for (const entry of loaded.resources) counts.set(entry.type, (counts.get(entry.type) ?? 0) + 1);
+  return {
+    birthDate: typeof patient?.birthDate === "string" ? patient.birthDate : "",
+    encounters,
+    typeCounts: [...counts].sort((a, b) => typeOrder(a[0]) - typeOrder(b[0]) || a[0].localeCompare(b[0])),
+  };
+}
+
+// Resources grouped by type, in a stable reading order.
+/** @param {LoadedCase} loaded */
+function resourceInventory(loaded) {
+  /** @type {Map<string, CaseResource[]>} */
+  const groups = new Map();
+  for (const entry of loaded.resources) {
+    if (!groups.has(entry.type)) groups.set(entry.type, []);
+    groups.get(entry.type).push(entry);
+  }
+  return [...groups].sort((a, b) => typeOrder(a[0]) - typeOrder(b[0]) || a[0].localeCompare(b[0]))
+    .map(([type, entries]) => ({ type, entries: entries.map((entry) => ({ key: resourceKey(entry), id: entry.id, file: entry.file, headline: resourceHeadline(entry.resource) })) }));
+}
+
+/** @param {{ type: string, id: string }} entry */
+const resourceKey = (entry) => `${entry.type}/${entry.id}`;
+
+// A one-line label from the resource's own fields: its first code outside extensions and
+// identifiers, and its status. A Patient has no code, so it shows gender and birth date.
+function resourceHeadline(resource) {
+  if (resource.resourceType === "Patient") {
+    return [resource.gender, resource.birthDate ? `born ${resource.birthDate}` : ""].filter((value) => typeof value === "string" && value).join(" · ");
+  }
+  const first = readableFields(resource).codes.find((item) => !/^(extension|modifierExtension|identifier)\b/.test(item.path));
+  return [first ? (first.display || first.code) : "", typeof resource.status === "string" ? resource.status : ""].filter(Boolean).join(" · ");
+}
+
+// "extension[0].valueDateTime" -> "extension (qicore-recorded).valueDateTime", using the extension's own url.
+function readablePath(resource, path) {
+  return path.replace(/^(extension|modifierExtension)\[(\d+)\]/, (whole, field, index) => {
+    const url = resource?.[field]?.[Number(index)]?.url;
+    return typeof url === "string" ? `${field} (${url.split("/").at(-1)})` : whole;
+  });
+}
+
+function walk(value, path, visit) {
+  if (Array.isArray(value)) value.forEach((item, index) => walk(item, `${path}[${index}]`, visit));
+  else if (value && typeof value === "object") {
+    visit(value, path);
+    for (const [name, child] of Object.entries(value)) walk(child, path ? `${path}.${name}` : name, visit);
+  } else visit(value, path);
+}
+
+const shortSystem = (system) => {
+  if (typeof system !== "string") return "";
+  const known = [["snomed.info/sct", "SNOMED CT"], ["loinc.org", "LOINC"], ["rxnorm", "RxNorm"], ["Medicare/Coding/ICD10", "ICD-10-PCS"], ["icd-10-cm", "ICD-10-CM"], ["ICD10", "ICD-10"], ["cpt", "CPT"], ["hcpcs", "HCPCS"]];
+  const match = known.find(([needle]) => system.toLowerCase().includes(needle.toLowerCase()));
+  return match ? match[1] : system;
+};
+
+// Codes, status and dates exactly as written. Skips meta (server bookkeeping) and
+// Quantity-like objects (a numeric value with a unit code).
+function readableFields(resource) {
+  const codes = [], dates = [];
+  walk(resource, "", (value, path) => {
+    if (path === "meta" || path.startsWith("meta.") || path === "text" || path.startsWith("text.")) return;
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      if (typeof value.code === "string" && typeof value.system === "string" && typeof value.value !== "number") {
+        codes.push({ path: readablePath(resource, path.replace(/\.coding\[\d+\]$/, "")), system: shortSystem(value.system), systemUri: value.system, code: value.code, display: typeof value.display === "string" ? value.display : "" });
+      }
+    } else if (typeof value === "string" && DATE_TEXT.test(value) && /\d{4}-\d{2}/.test(value)) {
+      dates.push({ path: readablePath(resource, path), value });
+    }
+  });
+  return {
+    status: typeof resource?.status === "string" ? resource.status : "",
+    intent: typeof resource?.intent === "string" ? resource.intent : "",
+    codes,
+    dates,
+  };
+}
+
+// References inside a resource, resolved against the resources of the same case.
+/** @param {LoadedCase} loaded @param {CaseResource} entry */
+function resourceReferences(loaded, entry) {
+  const known = new Set(loaded.resources.map(resourceKey));
+  const references = [];
+  walk(entry.resource, "", (value, path) => {
+    if (!value || typeof value !== "object" || Array.isArray(value) || typeof value.reference !== "string") return;
+    const reference = value.reference;
+    const match = /^([A-Za-z]+)\/([^/]+)$/.exec(reference);
+    const target = match ? `${match[1]}/${match[2]}` : null;
+    references.push({ path, reference, display: typeof value.display === "string" ? value.display : "", target: target && known.has(target) ? target : null, kind: reference.startsWith("#") ? "contained" : match ? "relative" : "other" });
+  });
+  return references;
+}
+
+/** @param {LoadedCase} loaded @param {string} key @returns {CaseResource | null} */
+function findResource(loaded, key) {
+  return loaded.resources.find((entry) => resourceKey(entry) === key) ?? null;
+}
+return Object.freeze({ FHIR_DATA_LABELS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, caseLabel, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource });
+})();
+/* FHIR_CASE_EXPLORER_END */
 function openKnowledgeObjectGraphicView(objectId,kind="overview"){const isOverview=kind==="overview",graphic=isOverview?graphicAbstractFile(filesForObject(objectId)):graphicLogicFile(filesForObject(objectId));if(!graphic)return;const source=`data:${graphicAbstractMimeType(graphic)};base64,${objectBinaryOverrides[key(objectId,graphic)]}`,purpose=knowledgeObjectPurpose(objectId),backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";backdrop.innerHTML=`<section class="ko-overview-dialog" role="dialog" aria-modal="true" aria-labelledby="ko-graphic-view-title"><header><div><span>${isOverview?"Knowledge Object Overview":"Knowledge Object Logic"}</span><h2 id="ko-graphic-view-title">${escapeHtml(objectName(objectId))}</h2></div><button type="button" aria-label="Close knowledge object ${kind}">×</button></header><div class="ko-overview-content${isOverview?"":" graphic-only"}"><div class="ko-overview-graphic"><img src="${source}" alt="${escapeHtml(objectName(objectId))} ${isOverview?"graphic abstract":"logic graphic"}"></div>${isOverview?`<div class="ko-overview-purpose${purpose===purposeNotDeclared?" purpose-missing":""}"><p>${escapeHtml(purpose)}</p></div>`:""}</div></section>`;const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};backdrop.querySelector("header button").addEventListener("click",close);document.addEventListener("keydown",escape);document.body.append(backdrop);backdrop.querySelector("header button").focus()}
 function openKnowledgeObjectFilesView(objectId){const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";backdrop.innerHTML=`<section class="ko-overview-dialog ko-files-dialog" role="dialog" aria-modal="true" aria-labelledby="ko-files-view-title"><header><div><span>Knowledge Object Files</span><h2 id="ko-files-view-title">${escapeHtml(objectName(objectId))}</h2></div><button type="button" aria-label="Close knowledge object files">×</button></header><div class="ko-fullscreen-files-content">${renderKoExplorer(objectId,false)}</div></section>`;const explorer=backdrop.querySelector(".ko-explorer");explorer.classList.add("showing-files");explorer.querySelector(".ko-abstract-face")?.setAttribute("aria-hidden","true");explorer.querySelector(".ko-files-face")?.setAttribute("aria-hidden","false");const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};backdrop.querySelector("header button").addEventListener("click",close);document.addEventListener("keydown",escape);const parked=Array.from(workspace.children);parked.forEach(element=>element.remove());workspace.append(backdrop);mountKoExplorers();workspace.prepend(...parked);backdrop.querySelector("header button").focus()}
+/* FHIR_DATA_VIEW_START: read-only FHIR test-data explorer (standalone edition). Logic and wording come from FhirCaseExplorer (synced from app/fhir-case-explorer.js); every value is escaped. */
+function hasFhirDataStandalone(objectId){const cache=hasFhirDataStandalone.cache||(hasFhirDataStandalone.cache=new Map());if(!cache.has(objectId))cache.set(objectId,FhirCaseExplorer.hasFhirTestCases(filesForObject(objectId),path=>overrides[key(objectId,path)]));return cache.get(objectId)===true}
+function openFhirDataView(objectId){
+  const X=FhirCaseExplorer,L=X.FHIR_DATA_LABELS,e=escapeHtml,dash=value=>value===null||value===undefined||value===""?"—":value;
+  const paths=filesForObject(objectId),read=path=>overrides[key(objectId,path)];
+  const cases=X.listCases(paths,read,read("test/cases/README.txt")??"");
+  const state={query:"",caseId:cases[0]?.id??"",tab:"summary",resourceKey:null,loaded:null};
+  const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";
+  backdrop.innerHTML=`<section class="ko-overview-dialog fhir-data-dialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title"><header><div><span>${e(L.dialogKicker)}</span><h2 id="fhir-data-view-title">${e(objectName(objectId))}</h2></div><button type="button" aria-label="Close FHIR test data">×</button></header><div class="fhir-data-body"><aside class="fhir-case-picker"><input type="search" placeholder="Number, title, ID or description" aria-label="${e(L.search)}"><p class="fhir-case-count" aria-live="polite"></p><nav aria-label="${e(L.caseList)}"><ul></ul></nav></aside><main class="fhir-case-main"></main></div></section>`;
+  const list=backdrop.querySelector(".fhir-case-picker ul"),count=backdrop.querySelector(".fhir-case-count"),main=backdrop.querySelector(".fhir-case-main");
+  const renderList=()=>{const visible=X.filterCases(cases,state.query);count.textContent=`${visible.length} of ${cases.length} test cases`;list.innerHTML=visible.map(item=>`<li><button type="button" data-fhir-case="${e(item.id)}"${item.id===state.caseId?' class="active" aria-current="true"':""}><strong>${e(X.caseLabel(item))}</strong><small>${e(item.id)}</small></button></li>`).join("")};
+  const table=(caption,head,rows)=>`<table class="fhir-table"><caption>${e(caption)}</caption><thead><tr>${head.map(cell=>`<th>${e(cell)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
+  const summaryHtml=loaded=>{const summary=X.caseSummary(loaded);return`<section class="fhir-description"><h4>${e(L.description)}</h4><p>${e(loaded.expected?.description||"—")}</p></section><section><h4>${e(L.facts)}</h4><p class="fhir-note">${e(L.datesNote)}</p><dl class="fhir-facts"><div><dt>Patient birth date</dt><dd>${e(dash(summary.birthDate))}</dd></div></dl>${table("Encounters",["Encounter","Type","Class","Status","Start (as written)","End (as written)","Calendar days, start date to end date"],summary.encounters.map(encounter=>`<tr><td><button type="button" class="fhir-link" data-fhir-resource="${e(`Encounter/${encounter.id}`)}">${e(encounter.id.slice(0,8))}</button></td><td>${e(dash(encounter.type))}</td><td>${e(dash(encounter.class))}</td><td>${e(dash(encounter.status))}</td><td>${e(dash(encounter.start))}</td><td>${e(dash(encounter.end))}</td><td>${e(dash(encounter.days))}</td></tr>`))}${table("Resources in this case (the expected MeasureReport is not counted)",["Type","Count"],summary.typeCounts.map(([type,n])=>`<tr><td>${e(type)}</td><td>${e(n)}</td></tr>`))}</section>`};
+  const inventoryHtml=loaded=>`<div class="fhir-inventory">${X.resourceInventory(loaded).map(group=>`<section><h4>${e(group.type)} <small>${e(group.entries.length)}</small></h4><ul>${group.entries.map(item=>`<li><button type="button" class="fhir-link" data-fhir-resource="${e(item.key)}"><strong>${e(item.key)}</strong><small>${e(item.headline||item.file)}</small></button></li>`).join("")}</ul></section>`).join("")}</div>`;
+  const detailHtml=(loaded,entry)=>{const fields=X.readableFields(entry.resource),references=X.resourceReferences(loaded,entry);return`<article class="fhir-detail" aria-label="${e(`${entry.type}/${entry.id}`)}"><header><h4>${e(`${entry.type}/${entry.id}`)}</h4><small>${e(entry.file)}</small></header><dl class="fhir-facts">${fields.status?`<div><dt>Status</dt><dd>${e(fields.status)}</dd></div>`:""}${fields.intent?`<div><dt>Intent</dt><dd>${e(fields.intent)}</dd></div>`:""}</dl>${fields.codes.length?table("Codes",["Where","Code system","Code","Display"],fields.codes.map(code=>`<tr><td>${e(code.path)}</td><td title="${e(code.systemUri)}">${e(code.system)}</td><td>${e(code.code)}</td><td>${e(code.display||"—")}</td></tr>`)):""}${fields.dates.length?table("Dates (as written)",["Where","Value"],fields.dates.map(date=>`<tr><td>${e(date.path)}</td><td>${e(date.value)}</td></tr>`)):""}${references.length?table("References",["Where","Points to"],references.map(reference=>`<tr><td>${e(reference.path)}</td><td>${reference.target?`<button type="button" class="fhir-link" data-fhir-resource="${e(reference.target)}">${e(reference.reference)}</button>`:`<span>${e(reference.reference)} <em>(${e(L.unresolved)})</em></span>`}</td></tr>`)):""}<details class="fhir-raw" open><summary>${e(L.rawJson)}</summary><pre><code>${e(entry.text)}</code></pre></details></article>`};
+  const renderMain=()=>{const selected=cases.find(item=>item.id===state.caseId);if(!selected){main.innerHTML="<p>No test case selected.</p>";return}
+    if(!state.loaded||state.loaded.id!==state.caseId)state.loaded=X.loadCase(paths,read,state.caseId);
+    const loaded=state.loaded,entry=state.resourceKey?X.findResource(loaded,state.resourceKey):null,expected=loaded.expected;
+    if(state.tab==="detail"&&!entry)state.tab="summary";
+    const tabs=[["summary",L.tabSummary],["resources",L.tabResources],["detail",L.tabDetail]];
+    main.innerHTML=`<header class="fhir-case-header"><h3>${e(X.caseLabel(selected))}</h3><code>${e(selected.id)}</code></header>${expected?`<section class="fhir-expected" aria-label="Expected test result"><h4>${e(L.expected)}</h4><dl>${expected.populations.map(population=>`<div><dt>${e(population.label)}</dt><dd>${e(dash(population.count))}</dd></div>`).join("")}</dl><p>${e(L.expectedNote)} Measurement period ${e(dash(expected.period.start))} to ${e(dash(expected.period.end))}. File: <code>${e(expected.file)}</code></p></section>`:""}<div class="fhir-tabs" role="tablist" aria-label="Case views">${tabs.map(([id,label])=>`<button type="button" role="tab" data-fhir-tab="${id}" aria-selected="${state.tab===id}"${id==="detail"&&!entry?" disabled":""}>${e(label)}</button>`).join("")}</div><div class="fhir-tab-panel" role="tabpanel">${state.tab==="summary"?summaryHtml(loaded):state.tab==="resources"?inventoryHtml(loaded):detailHtml(loaded,entry)}</div>`;
+    main.scrollTop=0};
+  const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};
+  backdrop.querySelector("header button").addEventListener("click",close);
+  backdrop.querySelector(".fhir-case-picker input").addEventListener("input",event=>{state.query=event.target.value;renderList()});
+  backdrop.addEventListener("click",event=>{const caseButton=event.target.closest("[data-fhir-case]"),tabButton=event.target.closest("[data-fhir-tab]"),resourceButton=event.target.closest("[data-fhir-resource]");
+    if(caseButton){state.caseId=caseButton.dataset.fhirCase;state.tab="summary";state.resourceKey=null;renderList();renderMain()}
+    else if(tabButton&&!tabButton.disabled){state.tab=tabButton.dataset.fhirTab;renderMain()}
+    else if(resourceButton){state.resourceKey=resourceButton.dataset.fhirResource;state.tab="detail";renderMain()}});
+  document.addEventListener("keydown",escape);renderList();renderMain();document.body.append(backdrop);backdrop.querySelector("header button").focus()}
+document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary.has-fhir-data{grid-template-columns:auto minmax(0,1fr) 72px 68px 44px 44px 64px}.fhir-data-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.fhir-case-picker{min-height:0;display:flex;flex-direction:column;gap:6px;padding:12px;border-right:1px solid #d2d2d7;background:#fafafa}.fhir-case-picker input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.fhir-case-count{margin:0;color:#6e6e73;font-size:11px}.fhir-case-picker nav{flex:1;min-height:0;overflow:auto}.fhir-case-picker ul{margin:0;padding:0;list-style:none}.fhir-case-picker li button{width:100%;display:flex;flex-direction:column;gap:2px;padding:7px 8px;border:0;border-radius:7px;background:transparent;color:#1d1d1f;font:inherit;text-align:left;cursor:pointer}.fhir-case-picker li button strong{font-size:12px;font-weight:600}.fhir-case-picker li button small{color:#8e8e93;font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.fhir-case-picker li button:hover{background:#ececf0}.fhir-case-picker li button.active{background:#1d1d1f;color:#fff}.fhir-case-picker li button.active small{color:#d2d2d7}.fhir-case-main{min-height:0;overflow:auto;padding:16px 22px 28px}.fhir-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.fhir-case-header h3{margin:0;font-size:18px;font-weight:650}.fhir-case-header code{color:#6e6e73;font-size:11px}.fhir-expected{margin:12px 0;padding:10px 14px;border:1px dashed #8e8e93;border-radius:10px;background:#fff8e6}.fhir-expected h4{margin:0 0 8px;font-size:12px;font-weight:650}.fhir-expected dl{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}.fhir-expected dl div{display:flex;gap:6px;align-items:baseline}.fhir-expected dt{color:#6e6e73;font-size:12px}.fhir-expected dd{margin:0;font-size:16px;font-weight:700}.fhir-expected p{margin:8px 0 0;color:#6e6e73;font-size:11px}.fhir-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #d2d2d7}.fhir-tabs button{padding:7px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.fhir-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.fhir-tabs button:disabled{color:#aeaeb2;cursor:not-allowed}.fhir-tab-panel h4{margin:14px 0 6px;font-size:13px;font-weight:650}.fhir-description p{margin:0;padding:8px 12px;border-left:3px solid #8e8e93;background:#fff;white-space:pre-wrap}.fhir-note{margin:0 0 8px;color:#6e6e73;font-size:11px}.fhir-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 10px}.fhir-facts div{display:contents}.fhir-facts dt{color:#6e6e73;font-size:12px}.fhir-facts dd{margin:0;font-size:12px}.fhir-table{width:100%;margin:6px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.fhir-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.fhir-table th,.fhir-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.fhir-table th{background:#f2f2f7;font-weight:600}.fhir-link{padding:0;border:0;background:none;color:#0057b8;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.fhir-inventory section h4 small{color:#8e8e93;font-weight:500}.fhir-inventory ul{margin:0;padding:0;list-style:none}.fhir-inventory li .fhir-link{display:flex;flex-direction:column;gap:1px;padding:4px 0;text-decoration:none}.fhir-inventory li .fhir-link strong{font-size:12px;text-decoration:underline;overflow-wrap:anywhere}.fhir-inventory li .fhir-link small{color:#3a3a3c;font-size:11px}.fhir-detail header h4{margin:0;overflow-wrap:anywhere}.fhir-detail header small{color:#6e6e73;font-size:11px}.fhir-raw summary{cursor:pointer;font-size:12px;font-weight:650}.fhir-raw pre{max-height:420px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:8px;background:#1d1d1f;color:#f5f5f7;font-size:11px}@media(max-width:780px){.fhir-data-body{grid-template-columns:1fr;grid-template-rows:minmax(180px,38%) minmax(0,1fr)}.fhir-case-picker{border-right:0;border-bottom:1px solid #d2d2d7}}</style>`);
+/* FHIR_DATA_VIEW_END */
 document.head.insertAdjacentHTML("beforeend",`<style>.ko-runner-backdrop{position:fixed;inset:0;z-index:500;background:#f5f5f7}.ko-runner-dialog{width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden;background:#f5f5f7}.ko-runner-dialog>header{min-height:72px;display:flex;align-items:center;gap:18px;padding:10px 22px 10px 28px;border-bottom:1px solid #d2d2d7;background:rgba(250,250,250,.97)}.ko-runner-dialog>header span,.ko-runner-pane>header span{color:#6e6e73;font-size:9px;font-weight:750;letter-spacing:.13em;text-transform:uppercase}.ko-runner-dialog>header h2{margin:4px 0 0;font-size:clamp(18px,2vw,26px);letter-spacing:-.02em}.ko-runner-dialog>header>button{margin-left:auto;width:42px;height:42px;border:0;border-radius:50%;background:#e5e5ea;color:#3a3a3c;font-size:27px;line-height:1;cursor:pointer}.ko-runner-dialog>header>button:hover{background:#dcdce1}.ko-runner-dialog>header>button:focus-visible{outline:2px solid #636366;outline-offset:3px}.ko-runner-body{flex:1;min-height:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px 16px 16px;overflow:hidden}.ko-runner-pane{min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;border:1px solid #d2d2d7;border-radius:10px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.04)}.ko-runner-pane>header{min-height:64px;display:flex;align-items:center;gap:14px;padding:10px 14px 10px 18px;border-bottom:1px solid #e5e5e8;background:#fafafa}.ko-runner-pane>header h3{margin:3px 0 0;color:#1d1d1f;font-size:17px;font-weight:650}.ko-runner-mode{display:flex;margin-left:auto;padding:3px;border:1px solid #d2d2d7;border-radius:9px;background:#e9e9ed}.ko-runner-mode button{min-width:72px;min-height:31px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:#6e6e73;font-size:11px;font-weight:650;cursor:pointer}.ko-runner-mode button.active{background:#fff;color:#1d1d1f;box-shadow:0 1px 4px rgba(0,0,0,.12)}.ko-runner-output-content{flex:1;min-height:0;display:flex;flex-direction:column}.ko-runner-empty{flex:1;min-height:0;display:grid;place-content:center;padding:28px;color:#6e6e73;text-align:center}.ko-runner-empty strong{color:#3a3a3c;font-size:16px;font-weight:650}.ko-runner-empty p{max-width:390px;margin:7px auto 0;font-size:12px;line-height:1.5}.ko-runner-actions{min-height:58px;display:flex;align-items:center;gap:8px;padding:10px 14px;border-top:1px solid #e5e5e8;background:#fafafa}.ko-runner-actions button{min-width:88px;min-height:34px;border:1px solid #c7c7cc;border-radius:9px;background:#ededf0;color:#a1a1a6;font-size:11px;font-weight:650}.ko-runner-source{flex:1;min-height:0;margin:0;overflow:auto;padding:22px;background:#fff;white-space:pre-wrap}.ko-runner-source code{color:#6e6e73;font:11px/1.55 "SFMono-Regular","SF Mono",Menlo,monospace}@media(max-width:780px){.ko-runner-body{grid-template-columns:1fr;grid-template-rows:repeat(2,minmax(0,1fr));padding:8px}.ko-runner-pane>header{min-height:54px}}</style>`);
 function runnerSandboxDocumentStandalone(){const bootstrap=`(()=>{"use strict";const VERSION="1.0",GLOBAL="FAIR_KO_RUNNER";let sessionId=null,runner=null;const send=(type,detail={})=>parent.postMessage({runnerVersion:VERSION,type,sessionId,...detail},"*"),errorRecord=error=>({name:typeof error?.name==="string"?error.name:"Error",message:typeof error?.message==="string"?error.message:"Runner execution failed."});addEventListener("message",async event=>{const message=event.data;if(!message||typeof message!=="object"||message.runnerVersion!==VERSION)return;if(message.type==="runner:init"){if(sessionId||typeof message.sessionId!=="string"||!message.sessionId||typeof message.bundleSource!=="string")return;sessionId=message.sessionId;try{const script=document.createElement("script");script.textContent=message.bundleSource;document.head.append(script);runner=window[GLOBAL];if(!runner||typeof runner.run!=="function")throw new TypeError("Runner export is unavailable.");send("runner:ready",{ok:true})}catch(error){send("runner:ready",{ok:false,error:errorRecord(error)})}return}if(!sessionId||message.sessionId!==sessionId)return;if(message.type==="runner:run"&&typeof message.requestId==="string"&&message.requestId){try{const output=await Promise.resolve(runner.run(message.input));send("runner:result",{requestId:message.requestId,ok:true,output})}catch(error){send("runner:result",{requestId:message.requestId,ok:false,error:errorRecord(error)})}}})})();`,closeScript="<"+"/script>";return'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; connect-src \'none\'; img-src \'none\'; media-src \'none\'; font-src \'none\'; style-src \'none\'; object-src \'none\'; frame-src \'none\'; child-src \'none\'; base-uri \'none\'; form-action \'none\'"><script>'+bootstrap.replaceAll("</scr"+"ipt","<\\/scr"+"ipt")+closeScript+'</head><body></body></html>'}
 function createDisposableRunnerSandboxStandalone(bundleSource,timeoutMs=5000){if(typeof bundleSource!=="string")throw new TypeError("Runner bundle source must be text.");if(!Number.isFinite(timeoutMs)||timeoutMs<=0)throw new TypeError("Runner timeout must be a positive number of milliseconds.");const randomId=prefix=>`${prefix}-${typeof crypto.randomUUID==="function"?crypto.randomUUID():`${Date.now()}-${Math.random().toString(36).slice(2)}`}`,sessionId=randomId("runner-session"),iframe=document.createElement("iframe");iframe.hidden=true;iframe.setAttribute("sandbox","allow-scripts");iframe.setAttribute("aria-hidden","true");iframe.srcdoc=runnerSandboxDocumentStandalone();let disposed=false,activeRequestId=null,resolveReady,rejectReady;const pending=new Map,ready=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject}),valid=message=>message&&typeof message==="object"&&message.runnerVersion==="1.0"&&typeof message.sessionId==="string"&&["runner:init","runner:ready","runner:run","runner:result","runner:reset"].includes(message.type)&&(!["runner:run","runner:result"].includes(message.type)||typeof message.requestId==="string"&&message.requestId)&&(message.type!=="runner:result"||typeof message.ok==="boolean"),receive=event=>{if(disposed||event.source!==iframe.contentWindow||!valid(event.data)||event.data.sessionId!==sessionId)return;const message=event.data;if(message.type==="runner:ready"){message.ok===false?rejectReady(new Error(message.error?.message||"Runner initialization failed.")):resolveReady();return}if(message.type!=="runner:result")return;const request=pending.get(message.requestId);if(!request)return;pending.delete(message.requestId);window.clearTimeout(request.timer);activeRequestId=null;if(message.ok)request.resolve(message.output);else{const error=new Error(message.error?.message||"Runner execution failed.");error.name=message.error?.name||"Error";request.reject(error)}},dispose=(reason=new Error("Runner session was closed."))=>{if(disposed)return;disposed=true;window.removeEventListener("message",receive);iframe.remove();for(const request of pending.values()){window.clearTimeout(request.timer);request.reject(reason)}pending.clear();activeRequestId=null};window.addEventListener("message",receive);iframe.addEventListener("load",()=>{if(!disposed)iframe.contentWindow?.postMessage({runnerVersion:"1.0",type:"runner:init",sessionId,bundleSource},"*")},{once:true});document.body.append(iframe);const run=async input=>{await ready;if(disposed)throw new Error("Runner session was closed.");if(activeRequestId){const error=new Error("A Runner request is already in progress.");error.name="RunnerBusyError";throw error}if(typeof structuredClone==="function")structuredClone(input);const requestId=randomId("runner-request");activeRequestId=requestId;return new Promise((resolve,reject)=>{const timer=window.setTimeout(()=>{const request=pending.get(requestId);if(!request)return;pending.delete(requestId);activeRequestId=null;const error=new Error(`Runner execution exceeded ${timeoutMs} milliseconds.`);error.name="RunnerTimeoutError";request.reject(error);dispose(error)},timeoutMs);pending.set(requestId,{resolve,reject,timer});iframe.contentWindow?.postMessage({runnerVersion:"1.0",type:"runner:run",sessionId,requestId,input},"*")})},reset=()=>{if(!disposed)iframe.contentWindow?.postMessage({runnerVersion:"1.0",type:"runner:reset",sessionId},"*");dispose(new Error("Runner session was reset."))};return Object.freeze({sessionId,ready,run,reset,dispose,element:iframe})}
@@ -873,7 +1196,7 @@ document.head.insertAdjacentHTML("beforeend",`<style>.ko-runner-result{flex:1;mi
 document.head.insertAdjacentHTML("beforeend",`<style>.ko-runner-controls{margin-left:auto;display:flex;align-items:center;gap:8px}.ko-runner-controls button{min-width:82px;min-height:34px;padding:0 14px;border-radius:9px;font-size:11px;font-weight:650;cursor:pointer}.ko-runner-restore{border:1px solid #8e8e93;background:#fff;color:#3a3a3c}.ko-runner-run{border:1px solid #3a3a3c;background:#3a3a3c;color:#fff}.ko-runner-controls button:disabled{border-color:#c7c7cc;background:#ededf0;color:#a1a1a6;cursor:not-allowed}.ko-runner-form{flex:1;min-height:0;overflow:auto;padding:14px 16px 20px}.ko-runner-host-status{margin:0 0 6px;color:#6e6e73;font-size:10px}.ko-runner-field{display:grid;grid-template-columns:minmax(170px,1fr) minmax(150px,.72fr);align-items:center;gap:16px;min-height:50px;padding:9px 4px;border-bottom:1px solid #ededf0;font-size:12px;font-weight:600}.ko-runner-field select,.ko-runner-field input{width:100%;min-height:35px;border:1px solid #c7c7cc;border-radius:8px;background:#fff;padding:0 10px}.ko-runner-quantity{display:flex;align-items:center;gap:8px}.ko-runner-quantity small{min-width:48px;color:#6e6e73;font-size:10px}.ko-runner-segments{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:3px;border:1px solid #d2d2d7;border-radius:9px;background:#e9e9ed}.ko-runner-segments button{min-height:29px;border:0;border-radius:6px;background:transparent;color:#6e6e73;font-size:10px;font-weight:650}.ko-runner-segments button.active{background:#fff;color:#1d1d1f;box-shadow:0 1px 4px #0002}.ko-runner-request-source{margin-top:14px;border:1px solid #d2d2d7;border-radius:8px;background:#fafafa}.ko-runner-request-source summary{padding:10px 12px;color:#6e6e73;font-size:10px;font-weight:650}.ko-runner-request-source pre{max-height:210px;margin:0;overflow:auto;padding:0 12px 12px;white-space:pre-wrap}.ko-runner-request-source code{font:9px/1.5 monospace}@media(max-width:780px){.ko-runner-field{grid-template-columns:1fr;gap:6px}}</style>`);
 function mountKoFlips(){workspace.querySelectorAll(".ko-explorer.has-graphic-abstract").forEach(explorer=>{const canvas=explorer.querySelector("canvas"),objectId=Number(explorer.dataset.koObject);explorer.querySelector("[data-ko-enlarge]")?.addEventListener("click",event=>openGraphicAbstract(objectId,event.currentTarget.querySelector("img").src));explorer.querySelectorAll("[data-ko-face]").forEach(button=>button.addEventListener("click",()=>{const showingFiles=button.dataset.koFace==="files";explorer.classList.toggle("showing-files",showingFiles);explorer.querySelector(".ko-abstract-face")?.setAttribute("aria-hidden",String(showingFiles));explorer.querySelector(".ko-files-face")?.setAttribute("aria-hidden",String(!showingFiles));canvas.tabIndex=showingFiles?0:-1;if(showingFiles)requestAnimationFrame(()=>window.dispatchEvent(new Event("resize")))}))})}
 function relocateKoGraphicControls(){workspace.querySelectorAll(".ko-explorer.has-graphic-abstract").forEach(explorer=>{const button=explorer.querySelector('.ko-face-toggle[data-ko-face="abstract"]'),header=explorer.querySelector(".ko-reader>header");if(!button||!header)return;header.querySelector("span")?.remove();button.textContent="Graphic";header.append(button)})}
-function openKnowledgeObjects(){workspace.innerHTML=renderKnowledgeObjects();mountKoExplorers();mountKoFlips();relocateKoGraphicControls();workspace.querySelectorAll(".ko-shade-file-count").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectFilesView(objectId)}));workspace.querySelectorAll(".ko-shade-graphic[data-ko-graphic]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectGraphicView(objectId,button.dataset.koGraphic)}));workspace.querySelectorAll("[data-ko-run]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectRunnerView(objectId)}));workspace.querySelectorAll("[data-ko-information]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openEmbeddedInformationPage(objectId)}));workspace.querySelectorAll("[data-ko-specs]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject),file=objectId?fullCksDocumentFileStandalone(filesForObject(objectId)):"";if(objectId&&file)openDocumentProjectionStandalone(objectId,file)}));}
+function openKnowledgeObjects(){workspace.innerHTML=renderKnowledgeObjects();mountKoExplorers();mountKoFlips();relocateKoGraphicControls();workspace.querySelectorAll(".ko-shade-file-count").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectFilesView(objectId)}));workspace.querySelectorAll(".ko-shade-graphic[data-ko-graphic]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectGraphicView(objectId,button.dataset.koGraphic)}));workspace.querySelectorAll("[data-ko-run]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openKnowledgeObjectRunnerView(objectId)}));workspace.querySelectorAll("[data-ko-fhir]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openFhirDataView(objectId)}));workspace.querySelectorAll("[data-ko-information]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject);if(objectId)openEmbeddedInformationPage(objectId)}));workspace.querySelectorAll("[data-ko-specs]").forEach(button=>button.addEventListener("click",event=>{event.preventDefault();event.stopPropagation();const objectId=Number(button.closest("details")?.dataset.koObject),file=objectId?fullCksDocumentFileStandalone(filesForObject(objectId)):"";if(objectId&&file)openDocumentProjectionStandalone(objectId,file)}));}
 /* KNOWLEDGE_ANNOTATION_RESOLVER_START */
 const resolveKnowledgeAnnotations = (() => {
 // Resolve declarations only. A route through an element is not a direct

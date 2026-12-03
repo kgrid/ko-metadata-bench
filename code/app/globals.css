@@ -1692,6 +1692,8 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .koObjectShade > summary .koShadeGraphic:hover { background: #f5f5f7; }
 .koObjectShade > summary .koShadeRun:disabled { border-color: #d2d2d7; background: #e5e5e7; color: #a1a1a6; cursor: not-allowed; }
 .koObjectShade > summary .koShadeFileCount:hover { background: #d7eadc; color: #285634; }
+/* Only cards of KOs with FHIR test cases get the extra FHIR Data column (before Overview); all other cards keep the six-column grid above. */
+.koObjectShade > summary.hasFhirData { grid-template-columns: auto minmax(0,1fr) 72px 68px 44px 44px 64px; }
 @media (max-width: 600px) {
   .koObjectShade > summary { display: flex; flex-wrap: wrap; column-gap: 4px; row-gap: 4px; padding: 7px 10px; }
   .koObjectShade > summary::before { flex: 0 0 12px; }
@@ -1752,6 +1754,56 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .koOverviewPurpose.purposeMissing p { color: var(--status-red); }
 .koFullscreenFilesContent { flex: 1; height: calc(100dvh - 72px); min-height: 0; padding: 12px 16px 16px; overflow: hidden; }
 .koFullscreenFilesContent > .koExplorer { width: 100%; height: 100%; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.05); }
+/* FHIR test-data explorer (read-only). */
+.fhirDataBody { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 320px) minmax(0, 1fr); }
+.fhirCasePicker { min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 12px; border-right: 1px solid #d2d2d7; background: #fafafa; }
+.fhirCasePicker input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #c7c7cc; border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.fhirCaseCount { margin: 0; color: #6e6e73; font-size: 11px; }
+.fhirCasePicker nav { flex: 1; min-height: 0; overflow: auto; }
+.fhirCasePicker ul { margin: 0; padding: 0; list-style: none; }
+.fhirCasePicker li button { width: 100%; display: flex; flex-direction: column; gap: 2px; padding: 7px 8px; border: 0; border-radius: 7px; background: transparent; color: #1d1d1f; font: inherit; text-align: left; cursor: pointer; }
+.fhirCasePicker li button strong { font-size: 12px; font-weight: 600; }
+.fhirCasePicker li button small { color: #8e8e93; font-size: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fhirCasePicker li button:hover { background: #ececf0; }
+.fhirCasePicker li button.active { background: #1d1d1f; color: #fff; }
+.fhirCasePicker li button.active small { color: #d2d2d7; }
+.fhirCaseMain { min-height: 0; overflow: auto; padding: 16px 22px 28px; }
+.fhirCaseHeader { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.fhirCaseHeader h3 { margin: 0; font-size: 18px; font-weight: 650; }
+.fhirCaseHeader code { color: #6e6e73; font-size: 11px; }
+.fhirExpected { margin: 12px 0; padding: 10px 14px; border: 1px dashed #8e8e93; border-radius: 10px; background: #fff8e6; }
+.fhirExpected h4 { margin: 0 0 8px; font-size: 12px; font-weight: 650; }
+.fhirExpected dl { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0; }
+.fhirExpected dl div { display: flex; gap: 6px; align-items: baseline; }
+.fhirExpected dt { color: #6e6e73; font-size: 12px; }
+.fhirExpected dd { margin: 0; font-size: 16px; font-weight: 700; }
+.fhirExpected p { margin: 8px 0 0; color: #6e6e73; font-size: 11px; }
+.fhirTabs { display: flex; gap: 6px; margin: 6px 0 10px; border-bottom: 1px solid #d2d2d7; }
+.fhirTabs button { padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: #3a3a3c; font: inherit; font-size: 13px; cursor: pointer; }
+.fhirTabs button[aria-selected="true"] { border-bottom-color: #1d1d1f; color: #1d1d1f; font-weight: 650; }
+.fhirTabs button:disabled { color: #aeaeb2; cursor: not-allowed; }
+.fhirTabPanel h4 { margin: 14px 0 6px; font-size: 13px; font-weight: 650; }
+.fhirDescription p { margin: 0; padding: 8px 12px; border-left: 3px solid #8e8e93; background: #fff; white-space: pre-wrap; }
+.fhirNote { margin: 0 0 8px; color: #6e6e73; font-size: 11px; }
+.fhirFacts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0 0 10px; }
+.fhirFacts div { display: contents; }
+.fhirFacts dt { color: #6e6e73; font-size: 12px; }
+.fhirFacts dd { margin: 0; font-size: 12px; }
+.fhirTable { width: 100%; margin: 6px 0 14px; border-collapse: collapse; font-size: 12px; background: #fff; }
+.fhirTable caption { padding: 4px 0; color: #3a3a3c; font-weight: 650; text-align: left; }
+.fhirTable th, .fhirTable td { padding: 5px 8px; border: 1px solid #e5e5ea; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.fhirTable th { background: #f2f2f7; font-weight: 600; }
+.fhirLink { padding: 0; border: 0; background: none; color: #0057b8; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.fhirInventory section h4 small { color: #8e8e93; font-weight: 500; }
+.fhirInventory ul { margin: 0; padding: 0; list-style: none; }
+.fhirInventory li .fhirLink { display: flex; flex-direction: column; gap: 1px; padding: 4px 0; text-decoration: none; }
+.fhirInventory li .fhirLink strong { font-size: 12px; text-decoration: underline; overflow-wrap: anywhere; }
+.fhirInventory li .fhirLink small { color: #3a3a3c; font-size: 11px; }
+.fhirDetail header h4 { margin: 0; overflow-wrap: anywhere; }
+.fhirDetail header small { color: #6e6e73; font-size: 11px; }
+.fhirRaw summary { cursor: pointer; font-size: 12px; font-weight: 650; }
+.fhirRaw pre { max-height: 420px; overflow: auto; margin: 6px 0 0; padding: 10px; border-radius: 8px; background: #1d1d1f; color: #f5f5f7; font-size: 11px; }
+@media (max-width: 780px) { .fhirDataBody { grid-template-columns: 1fr; grid-template-rows: minmax(180px, 38%) minmax(0, 1fr); } .fhirCasePicker { border-right: 0; border-bottom: 1px solid #d2d2d7; } }
 .koRunnerBackdrop { position: fixed; inset: 0; z-index: 500; background: #f5f5f7; }
 .koRunnerDialog { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: #f5f5f7; }
 .koRunnerDialog > header { min-height: 72px; display: flex; align-items: center; gap: 18px; padding: 10px 22px 10px 28px; border-bottom: 1px solid #d2d2d7; background: rgba(250,250,250,.97); }

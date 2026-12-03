@@ -35,6 +35,8 @@ import { createAcronymBubbleBehavior } from "./acronym-bubble-behavior.js";
 import { createAcronymBubbleElement, positionAcronymBubble } from "./acronym-bubble-view.js";
 import { installAcronymBannerBubbles } from "./acronym-bubble-attachment.js";
 import { markVerifiedPassage } from "./passage-navigation.js";
+import { hasFhirTestCases } from "./fhir-case-explorer.js";
+import { FhirCaseExplorerView } from "./fhir-case-explorer-view";
 import { inflateSync } from "fflate";
 import { installEmbeddedText, previewEmbeddedText } from "./embedded-text.js";
 import { compressedTextOverrides, OBJECT_FOLDER_NAMES, OBJECT_DISPLAY_NAMES, annotationDestinationOverrides, EMBEDDED_ASSEMBLY, objectFileOverrides, objectBinaryOverrides, objectStaticAssetOverrides, documentProjectionOverrides } from "./generated-ko-data";
@@ -153,6 +155,19 @@ const embeddedAbstractPdf="data:application/pdf;base64,JVBERi0xLjQKJZOMi54gUmVwb
 const objectFileNames: Record<number, FileName[]> = {};
 for (const id of EMBEDDED_RESOURCE_IDS) objectFileNames[id] = [...new Set([...Object.keys(objectFileOverrides), ...Object.keys(objectBinaryOverrides), ...Object.keys(objectStaticAssetOverrides)].filter((key) => key.startsWith(`${id}/`)).map((key) => key.slice(key.indexOf("/") + 1)))];
 const filesForObject = (id: ObjectId) => objectFileNames[id] ?? [];
+// FHIR test cases (test/cases/<id>/*.json): one stable reader per object, and a cached presence check
+// that reads at most one file per object. Objects without test cases (the workshop KOs) never get the button.
+const fhirCaseReaders = new Map<ObjectId, (path: string) => string | undefined>();
+const fhirCaseReader = (id: ObjectId) => {
+  let reader = fhirCaseReaders.get(id);
+  if (!reader) { reader = (path: string) => objectFileOverrides[draftKey(id, path)]; fhirCaseReaders.set(id, reader); }
+  return reader;
+};
+const fhirDataAvailability = new Map<ObjectId, boolean>();
+const hasFhirData = (id: ObjectId) => {
+  if (!fhirDataAvailability.has(id)) fhirDataAvailability.set(id, hasFhirTestCases(filesForObject(id), fhirCaseReader(id)));
+  return fhirDataAvailability.get(id) === true;
+};
 const resourceDiscoveryByObject = Object.freeze(Object.fromEntries(EMBEDDED_RESOURCE_IDS.map((id) => [id, discoverResourceMap({
   files: filesForObject(id),
   readText: (file: string) => objectFileOverrides[draftKey(id, file)] ?? "",
@@ -2093,7 +2108,9 @@ function KnowledgeObjectExplorer({ objectId, drafts, compact = false, showFilesR
 }
 
 function KnowledgeObjectShade({ objectId, drafts }: { objectId: ObjectId; drafts: Drafts }) {
-  const [graphicView, setGraphicView] = useState<"overview" | "logic" | "files" | "runner" | null>(null);
+  const [graphicView, setGraphicView] = useState<"overview" | "logic" | "files" | "runner" | "fhir" | null>(null);
+  const fhirData = hasFhirData(objectId);
+  const closeFhirView = useCallback(() => setGraphicView(null), []);
   const [specsOpen, setSpecsOpen] = useState(false);
   const runner = runnerAvailabilityByObject[objectId];
   const graphicAbstract = graphicAbstractFile(filesForObject(objectId));
@@ -2112,9 +2129,9 @@ function KnowledgeObjectShade({ objectId, drafts }: { objectId: ObjectId; drafts
     ["Interactive Notebooks", String(notebooks.length)],
   ];
   return <><details className="koObjectShade">
-    <summary><strong title={objectNameTooltip(objectId)}>{objectName(objectId)}</strong>{graphicAbstract && <button type="button" className="koShadeGraphic" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("overview"); }} aria-label={`Open ${objectName(objectId)} overview`}>Overview</button>}{graphicLogic && <button type="button" className="koShadeGraphic" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("logic"); }} aria-label={`Open ${objectName(objectId)} logic`}>Logic</button>}<button type="button" className="koShadeGraphic koShadeRun" disabled={!runner?.available} title={runner?.available ? "Run this knowledge object's declared browser operation" : runner?.validationError ?? "No browser Runner is supplied by this knowledge object."} onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (runner?.available) setGraphicView("runner"); }} aria-label={runner?.available ? `Run ${objectName(objectId)}` : `${objectName(objectId)} Runner unavailable`}>Run</button><button type="button" className="koShadeFileCount" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("files"); }} aria-label={`Open ${objectName(objectId)} files`}>{filesForObject(objectId).length} Files</button></summary>
+    <summary className={fhirData ? "hasFhirData" : undefined}><strong title={objectNameTooltip(objectId)}>{objectName(objectId)}</strong>{fhirData && <button type="button" className="koShadeGraphic koShadeFhir" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("fhir"); }} aria-label={`Open ${objectName(objectId)} FHIR test data`}>FHIR Data</button>}{graphicAbstract && <button type="button" className="koShadeGraphic" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("overview"); }} aria-label={`Open ${objectName(objectId)} overview`}>Overview</button>}{graphicLogic && <button type="button" className="koShadeGraphic" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("logic"); }} aria-label={`Open ${objectName(objectId)} logic`}>Logic</button>}<button type="button" className="koShadeGraphic koShadeRun" disabled={!runner?.available} title={runner?.available ? "Run this knowledge object's declared browser operation" : runner?.validationError ?? "No browser Runner is supplied by this knowledge object."} onClick={(event) => { event.preventDefault(); event.stopPropagation(); if (runner?.available) setGraphicView("runner"); }} aria-label={runner?.available ? `Run ${objectName(objectId)}` : `${objectName(objectId)} Runner unavailable`}>Run</button><button type="button" className="koShadeFileCount" onClick={(event) => { event.preventDefault(); event.stopPropagation(); setGraphicView("files"); }} aria-label={`Open ${objectName(objectId)} files`}>{filesForObject(objectId).length} Files</button></summary>
     <div className="facetList koSummaryFacetList">{summaryFacts.map(([label, value], index) => <div className="facetRow declared" key={label}><span className="facetNumber">{index + 1}</span><span className="facetCopy"><strong>{label}</strong>{value && <small>{value}</small>}</span>{label === "Information Page" && <button type="button" className="koSummarySpecsButton" onClick={() => openEmbeddedInformationPage(objectId)} aria-label={`Open ${objectName(objectId)} information page`}>Information</button>}{label === "Knowledge Elements" && fullCksProjection?.sanitizedHtml && <button type="button" className="koSummarySpecsButton" aria-label={`Open ${objectName(objectId)} full CKS specification`} onClick={() => setSpecsOpen(true)}>Specs</button>}{label === "Interactive Notebooks" && <span className="koNotebookActions">{notebooks.map((notebook) => notebook.href ? <a key={notebook.kind} className="koSummarySpecsButton" href={notebook.href} target="_blank" rel="noopener noreferrer" aria-label={`${notebook.kind === "Scribbler" ? "Launch" : "Open"} ${objectName(objectId)} ${notebook.kind} notebook`}>{notebook.kind}</a> : null)}</span>}</div>)}</div>
-  </details>{specsOpen && fullCksProjection && createPortal(<DocumentProjectionDialog objectId={objectId} file={fullCksFile} projection={fullCksProjection} onClose={() => setSpecsOpen(false)} />, document.body)}{graphicView === "runner" && runner?.bundleSource && runner.manifest?.knowledgeObjectId ? createPortal(<KnowledgeObjectRunnerView objectId={objectId} bundleSource={runner.bundleSource} knowledgeObjectId={runner.manifest.knowledgeObjectId} onClose={() => setGraphicView(null)} />, document.body) : graphicView === "files" ? createPortal(<KnowledgeObjectFilesView objectId={objectId} drafts={drafts} onClose={() => setGraphicView(null)} />, document.body) : graphicView && graphicView !== "runner" && createPortal(<KnowledgeObjectGraphicView objectId={objectId} source={graphicView === "overview" ? abstractSource : logicSource} purpose={purpose} kind={graphicView} onClose={() => setGraphicView(null)} />, document.body)}</>;
+  </details>{specsOpen && fullCksProjection && createPortal(<DocumentProjectionDialog objectId={objectId} file={fullCksFile} projection={fullCksProjection} onClose={() => setSpecsOpen(false)} />, document.body)}{graphicView === "runner" && runner?.bundleSource && runner.manifest?.knowledgeObjectId ? createPortal(<KnowledgeObjectRunnerView objectId={objectId} bundleSource={runner.bundleSource} knowledgeObjectId={runner.manifest.knowledgeObjectId} onClose={() => setGraphicView(null)} />, document.body) : graphicView === "files" ? createPortal(<KnowledgeObjectFilesView objectId={objectId} drafts={drafts} onClose={() => setGraphicView(null)} />, document.body) : graphicView === "fhir" ? createPortal(<FhirCaseExplorerView objectName={objectName(objectId)} paths={filesForObject(objectId)} read={fhirCaseReader(objectId)} onClose={closeFhirView} />, document.body) : graphicView && graphicView !== "runner" && createPortal(<KnowledgeObjectGraphicView objectId={objectId} source={graphicView === "overview" ? abstractSource : logicSource} purpose={purpose} kind={graphicView} onClose={() => setGraphicView(null)} />, document.body)}</>;
 }
 
 function FindabilityGuidedEditor({ value, canonicalSource, state, onEdit }: { value: string; canonicalSource: string; state: ReturnType<typeof evaluateFindabilityEnrichment>; onEdit: (value: string) => void }) {

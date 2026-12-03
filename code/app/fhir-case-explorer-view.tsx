@@ -1,0 +1,79 @@
+"use client";
+
+// Read-only FHIR test-data explorer (server edition). All logic and wording come from
+// fhir-case-explorer.js, which the standalone edition shares through a synced copy.
+import { useEffect, useMemo, useState } from "react";
+import {
+  caseLabel, caseSummary, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
+  readableFields, resourceInventory, resourceReferences,
+} from "./fhir-case-explorer.js";
+
+type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void };
+type Tab = "summary" | "resources" | "detail";
+
+export function FhirCaseExplorerView({ objectName, paths, read, onClose }: Props) {
+  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
+  const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
+  const [query, setQuery] = useState("");
+  const [caseId, setCaseId] = useState<string>(() => cases[0]?.id ?? "");
+  const [tab, setTab] = useState<Tab>("summary");
+  const [resourceKey, setResourceKey] = useState<string | null>(null);
+  const visible = useMemo(() => filterCases(cases, query), [cases, query]);
+  const selected = cases.find((item) => item.id === caseId) ?? null;
+  const loaded = useMemo(() => caseId ? loadCase(paths, read, caseId) : null, [paths, read, caseId]);
+  const summary = useMemo(() => loaded ? caseSummary(loaded) : null, [loaded]);
+  const inventory = useMemo(() => loaded ? resourceInventory(loaded) : [], [loaded]);
+  const entry = loaded && resourceKey ? findResource(loaded, resourceKey) : null;
+  const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); };
+  const openResource = (key: string) => { setResourceKey(key); setTab("detail"); };
+
+  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title">
+    <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
+    <div className="fhirDataBody">
+      <aside className="fhirCasePicker">
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />
+        <p className="fhirCaseCount" aria-live="polite">{visible.length} of {cases.length} test cases</p>
+        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} onClick={() => chooseCase(item.id)}><strong>{caseLabel(item)}</strong><small>{item.id}</small></button></li>)}</ul></nav>
+      </aside>
+      {loaded && selected ? <main className="fhirCaseMain">
+        <header className="fhirCaseHeader"><h3>{caseLabel(selected)}</h3><code>{selected.id}</code></header>
+        {loaded.expected && <section className="fhirExpected" aria-label="Expected test result">
+          <h4>{L.expected}</h4>
+          <dl>{loaded.expected.populations.map((population) => <div key={population.code}><dt>{population.label}</dt><dd>{population.count ?? "—"}</dd></div>)}</dl>
+          <p>{L.expectedNote} Measurement period {loaded.expected.period.start ?? "—"} to {loaded.expected.period.end ?? "—"}. File: <code>{loaded.expected.file}</code></p>
+        </section>}
+        <div className="fhirTabs" role="tablist" aria-label="Case views">
+          {([["summary", L.tabSummary], ["resources", L.tabResources], ["detail", L.tabDetail]] as [Tab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} disabled={id === "detail" && !entry} onClick={() => setTab(id)}>{label}</button>)}
+        </div>
+        <div className="fhirTabPanel" role="tabpanel">
+          {tab === "summary" && summary && <>
+            <section className="fhirDescription"><h4>{L.description}</h4><p>{loaded.expected?.description || "—"}</p></section>
+            <section><h4>{L.facts}</h4><p className="fhirNote">{L.datesNote}</p>
+              <dl className="fhirFacts"><div><dt>Patient birth date</dt><dd>{summary.birthDate || "—"}</dd></div></dl>
+              <table className="fhirTable"><caption>Encounters</caption><thead><tr><th>Encounter</th><th>Type</th><th>Class</th><th>Status</th><th>Start (as written)</th><th>End (as written)</th><th>Calendar days, start date to end date</th></tr></thead>
+                <tbody>{summary.encounters.map((encounter) => <tr key={encounter.id}><td><button type="button" className="fhirLink" onClick={() => openResource(`Encounter/${encounter.id}`)}>{encounter.id.slice(0, 8)}</button></td><td>{encounter.type || "—"}</td><td>{encounter.class || "—"}</td><td>{encounter.status || "—"}</td><td>{encounter.start || "—"}</td><td>{encounter.end || "—"}</td><td>{encounter.days ?? "—"}</td></tr>)}</tbody></table>
+              <table className="fhirTable"><caption>Resources in this case (the expected MeasureReport is not counted)</caption><thead><tr><th>Type</th><th>Count</th></tr></thead><tbody>{summary.typeCounts.map(([type, count]) => <tr key={type}><td>{type}</td><td>{count}</td></tr>)}</tbody></table>
+            </section>
+          </>}
+          {tab === "resources" && <div className="fhirInventory">{inventory.map((group) => <section key={group.type}><h4>{group.type} <small>{group.entries.length}</small></h4><ul>{group.entries.map((item) => <li key={item.key}><button type="button" className="fhirLink" onClick={() => openResource(item.key)}><strong>{item.key}</strong><small>{item.headline || item.file}</small></button></li>)}</ul></section>)}</div>}
+          {tab === "detail" && entry && loaded && <ResourceDetail entry={entry} references={resourceReferences(loaded, entry)} onOpen={openResource} />}
+        </div>
+      </main> : <main className="fhirCaseMain"><p>No test case selected.</p></main>}
+    </div>
+  </section></div>;
+}
+
+type Entry = NonNullable<ReturnType<typeof findResource>>;
+type Reference = ReturnType<typeof resourceReferences>[number];
+
+function ResourceDetail({ entry, references, onOpen }: { entry: Entry; references: Reference[]; onOpen: (key: string) => void }) {
+  const fields = readableFields(entry.resource);
+  return <article className="fhirDetail" aria-label={`${entry.type}/${entry.id}`}>
+    <header><h4>{entry.type}/{entry.id}</h4><small>{entry.file}</small></header>
+    <dl className="fhirFacts">{fields.status && <div><dt>Status</dt><dd>{fields.status}</dd></div>}{fields.intent && <div><dt>Intent</dt><dd>{fields.intent}</dd></div>}</dl>
+    {fields.codes.length > 0 && <table className="fhirTable"><caption>Codes</caption><thead><tr><th>Where</th><th>Code system</th><th>Code</th><th>Display</th></tr></thead><tbody>{fields.codes.map((code, index) => <tr key={`${code.path}-${index}`}><td>{code.path}</td><td title={code.systemUri}>{code.system}</td><td>{code.code}</td><td>{code.display || "—"}</td></tr>)}</tbody></table>}
+    {fields.dates.length > 0 && <table className="fhirTable"><caption>Dates (as written)</caption><thead><tr><th>Where</th><th>Value</th></tr></thead><tbody>{fields.dates.map((date, index) => <tr key={`${date.path}-${index}`}><td>{date.path}</td><td>{date.value}</td></tr>)}</tbody></table>}
+    {references.length > 0 && <table className="fhirTable"><caption>References</caption><thead><tr><th>Where</th><th>Points to</th></tr></thead><tbody>{references.map((reference, index) => <tr key={`${reference.path}-${index}`}><td>{reference.path}</td><td>{reference.target ? <button type="button" className="fhirLink" onClick={() => onOpen(reference.target!)}>{reference.reference}</button> : <span>{reference.reference} <em>({L.unresolved})</em></span>}</td></tr>)}</tbody></table>}
+    <details className="fhirRaw" open><summary>{L.rawJson}</summary><pre><code>{entry.text}</code></pre></details>
+  </article>;
+}
