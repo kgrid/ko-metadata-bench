@@ -27,7 +27,7 @@ for (const [edition, url] of [
     await page.getByRole("button", { name: /^Open VTE Prophylaxis DQM KO files$/ }).click();
 
     const picker = page.getByLabel("Browse files");
-    await expect(picker.locator("option")).toHaveCount(1302);
+    await expect(picker.locator("option")).toHaveCount(1303);
     await picker.selectOption("specs/CMS108FHIR-v1.0.000-FHIR.html");
     await expect(page.locator(".koReader code, .ko-reader code").last()).toContainText("<!DOCTYPE html>");
     await picker.selectOption("src/cli/run_cms108.js");
@@ -79,6 +79,57 @@ for (const [edition, url] of [
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test(`${edition} CONFIG panel shows the declared evaluation conditions, read-only, with no full-VSAC control`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO evaluation configuration", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("tab")).toHaveText(["Settings", "Value sets", "Why 139 of 140", "Full VSAC access"]);
+    await expect(dialog.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    for (const text of [
+      "140 of 140 expected MeasureReports: 2026-01-01 to 2026-12-31",
+      "53 value sets in valuesets/cms-cutoff-c55c7058/",
+      "General Surgery: 1,000 of 3,608 codes listed (declared expansion.total 3,608)",
+      "Not run in the Bench (no browser runner).",
+      "Recorded CLI result with the included CMS copies: 139/140",
+    ]) await expect(dialog.getByText(text, { exact: false }).first()).toBeVisible();
+    await expect(dialog.getByRole("heading", { name: "Full VSAC expansions: not distributed" })).toBeVisible();
+    await expect(dialog.getByText("These expansions are excluded because this package is not authorized to redistribute them.", { exact: false }).first()).toBeVisible();
+    const fullVsacResult = dialog.locator("li").filter({ hasText: "140/140" });
+    await expect(fullVsacResult).toHaveCount(1);
+    await expect(fullVsacResult).toContainText("Recorded run with the external VSAC release, not reproducible from this package: 140/140");
+    await expect(dialog.locator("input[type=file], select")).toHaveCount(0);
+
+    await dialog.getByRole("tab", { name: "Value sets" }).click();
+    await expect(dialog.locator("input[type=file], select")).toHaveCount(0);
+    await dialog.getByRole("textbox", { name: "Look up a code" }).fill("0F150D3");
+    await dialog.getByRole("button", { name: "Look up", exact: true }).click();
+    await expect(dialog.getByText("0F150D3 is not listed in any of the 53 included value sets.")).toBeVisible();
+    await expect(dialog.getByText("General Surgery: not among the 1,000 codes this copy lists of 3,608; absence here does not show the code is outside the full value set.")).toBeVisible();
+    await dialog.getByRole("searchbox", { name: "Search value sets" }).fill("General Surgery");
+    await expect(dialog.getByText("1 of 53 value sets", { exact: true })).toBeVisible();
+    await expect(dialog.getByRole("table", { name: "Included value sets" }).getByRole("row")).toHaveCount(2);
+
+    await dialog.getByRole("tab", { name: "Why 139 of 140" }).click();
+    await expect(dialog.getByText("ICD-10-PCS 0F150D3", { exact: false }).first()).toBeVisible();
+    await dialog.getByRole("tab", { name: "Full VSAC access" }).click();
+    await expect(dialog.getByText("dqm.vs.20251117.json", { exact: true }).first()).toBeVisible();
+    await expect(dialog.getByRole("cell", { name: "23eb88b3723c9eacf05d816d2b243bc058b2e04cb328996421bfcc9720eb978b" })).toBeVisible();
+
+    await dialog.getByRole("tab", { name: "Why 139 of 140" }).click();
+    await dialog.getByRole("button", { name: /^Open this case in FHIR DATA: Case 128/ }).click();
+    const fhir = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
+    await expect(fhir).toBeVisible();
+    await expect(fhir.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
+    await expect(fhir.locator("[aria-current=true]")).toContainText("128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(pageErrors).toEqual([]);
   });
 }

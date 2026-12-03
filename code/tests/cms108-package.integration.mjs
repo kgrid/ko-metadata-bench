@@ -9,7 +9,7 @@ import { installEmbeddedText, previewEmbeddedText } from "../app/embedded-text.j
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const server = read("../app/generated-ko-data.ts");
 const standalone = read("../outputs/Knowledge-Object-Workbench.html");
-const attachmentDigest = "496956365dcaf214ff169b4dc16169ebe54ac3cf1de2f9c207f5472792ad5d49";
+const attachmentDigest = "94f77c5a029bf02373b770b3a570ea5fc00ce1fcca4e5077837d50bb2a38fdfd";
 const sha256 = (value) => createHash("sha256").update(value).digest("hex");
 
 function literal(source, name) {
@@ -30,7 +30,7 @@ for (const [edition, source, filesName, foldersName, assemblyName] of [
     const binaries = literal(source, "objectBinaryOverrides");
     installEmbeddedText(files, literal(source, "compressedTextOverrides"), inflateSync);
     const paths = [...Object.keys(files), ...Object.keys(binaries)].sort();
-    assert.equal(paths.length, 1302);
+    assert.equal(paths.length, 1303);
     assert.ok(paths.every((path) => path.startsWith("1/")));
     const manifest = paths.map((key) => {
       const bytes = Object.hasOwn(binaries, key) ? Buffer.from(binaries[key], "base64") : files[key];

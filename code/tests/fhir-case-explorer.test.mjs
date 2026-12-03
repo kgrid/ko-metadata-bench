@@ -64,7 +64,7 @@ test("the standalone carries the same module and the same wording as the server 
     ["Resources in this case (the expected MeasureReport is not counted)", "Resources in this case (the expected MeasureReport is not counted)"],
     ["Patient birth date", "Patient birth date"],
     ["FHIR test data`}>FHIR Data</button>", "FHIR test data\">FHIR Data</button>"],
-    ['summary className={fhirData ? "hasFhirData" : undefined}>', '<summary${hasFhirDataStandalone(objectId)?\' class="has-fhir-data"\':""}>'],
+    ['fhirData && "hasFhirData"', 'hasFhirDataStandalone(objectId)&&"has-fhir-data"'],
   ]) {
     assert.ok(serverSource.includes(serverText), `server includes ${serverText}`);
     assert.ok(standalone.includes(standaloneText), `standalone includes ${standaloneText}`);

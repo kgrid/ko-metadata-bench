@@ -8,14 +8,14 @@ import {
   readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
-type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void };
+type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
 type Tab = "summary" | "resources" | "detail";
 
-export function FhirCaseExplorerView({ objectName, paths, read, onClose }: Props) {
+export function FhirCaseExplorerView({ objectName, paths, read, onClose, initialCaseId }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
   const [query, setQuery] = useState("");
-  const [caseId, setCaseId] = useState<string>(() => cases[0]?.id ?? "");
+  const [caseId, setCaseId] = useState<string>(() => (initialCaseId && cases.some((item) => item.id === initialCaseId) ? initialCaseId : cases[0]?.id) ?? "");
   const [tab, setTab] = useState<Tab>("summary");
   const [resourceKey, setResourceKey] = useState<string | null>(null);
   const visible = useMemo(() => filterCases(cases, query), [cases, query]);
