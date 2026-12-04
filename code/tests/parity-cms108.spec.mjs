@@ -152,6 +152,8 @@ for (const [edition, url] of [
     const sde = roles.getByRole("article", { name: "SupplementalDataElements role" });
     await expect(sde).toContainText("Used by a population");
     await expect(sde).toContainText("Computed by the CLI");
+    await expect(sde.locator("dt", { hasText: /^How we know$/ })).toHaveCount(1);
+    await expect(roles.locator("dt", { hasText: /^Evidence$/ })).toHaveCount(0);
     await expect(sde).toContainText("no (calculateSDEs: false at src/cli/evaluation-config.json:10, passed to the engine at cli:259)");
     // The only such word is in the KO's own negation, which the section shows under "How these roles were checked".
     const shownText = (await roles.innerText()).replace("Nothing in this file says a library was evaluated in a run.", "");

@@ -141,7 +141,7 @@ test("statuses are shown as declared: SDE packaged, not used by a population, no
   const sde = model.libraries.find((library) => library.library === "SupplementalDataElements");
   const declared = roles.libraries.find((library) => library.library === "SupplementalDataElements").status;
   assert.deepEqual(Object.fromEntries(sde.status.map((item) => [item.key, item.value])), declared);
-  assert.deepEqual(sde.status.map((item) => item.label), ["Included in package", "Referenced by a measure expression", "Used by a population", "Computed by the CLI", "Evidence"]);
+  assert.deepEqual(sde.status.map((item) => item.label), ["Included in package", "Referenced by a measure expression", "Used by a population", "Computed by the CLI", "How we know"]);
   assert.match(declared.includedInPackage, /^yes: /);
   assert.equal(declared.usedByAPopulation, "no");
   assert.match(declared.computedByCLI, /^no \(/);

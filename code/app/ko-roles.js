@@ -40,7 +40,7 @@ export const STATUS_LABELS = Object.freeze({
   referencedByMeasureExpression: "Referenced by a measure expression",
   usedByAPopulation: "Used by a population",
   computedByCLI: "Computed by the CLI",
-  evidence: "Evidence",
+  evidence: "How we know",
 });
 
 const asEntries = (value) => Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
