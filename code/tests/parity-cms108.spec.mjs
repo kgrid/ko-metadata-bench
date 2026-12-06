@@ -309,8 +309,8 @@ for (const [edition, url] of [
     await expect(config.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     await closeAll();
 
-    // 110, 77 and the rules line each open the K view with CMS108's card open.
-    const card = page.locator("details").filter({ has: page.getByText("VTE Prophylaxis DQM KO", { exact: true }) }).first();
+    // 110, 77 and the rules line each open the 7 rule files panel.
+    const ruleFiles = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Rule files" });
     for (const open of [
       () => steps.getByRole("button", { name: "110 needed prevention. Open the rules", exact: true }).click(),
       () => steps.getByRole("button", { name: "77 got it. Open the rules", exact: true }).click(),
@@ -318,9 +318,11 @@ for (const [edition, url] of [
     ]) {
       await openStory();
       await open();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "K exercise", exact: true })).toHaveAttribute("aria-pressed", "true");
-      await expect(card.getByRole("region", { name: "Role in the measure" })).toBeVisible();
+      await expect(story).toHaveCount(0);
+      await expect(ruleFiles).toBeVisible();
+      await expect(ruleFiles.getByRole("list", { name: "Rule files, from this measure's own to the most general" }).locator(":scope > li")).toHaveCount(6);
+      await expect(ruleFiles.getByRole("list", { name: "Packaged, but not used for counting" }).locator(":scope > li")).toHaveCount(1);
+      await closeAll();
     }
 
     // Narrow screens: the same steps as a vertical list.
@@ -328,6 +330,77 @@ for (const [edition, url] of [
     await openStory();
     const stacked = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
     expect(stacked.every((top, index) => index === 0 || top > stacked[index - 1]), `stacked: ${stacked}`).toBe(true);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test(`${edition} rule files panel explains the 7 files in plain words, each row opening its exact lines`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const story = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Story" });
+    const panel = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Rule files" });
+    const counted = panel.getByRole("list", { name: "Rule files, from this measure's own to the most general" });
+    const notCounted = panel.getByRole("list", { name: "Packaged, but not used for counting" });
+    const rows = panel.locator(":is(.ruleFilesRows, .rule-files-rows) > li");
+    const openPanel = async () => {
+      await page.goto(url);
+      await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+      await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
+      await story.getByRole("button", { name: "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.", exact: true }).click();
+      await expect(panel).toBeVisible();
+    };
+    const ROWS = [
+      ["This measure's own rules", "CMS108FHIRVTEProphylaxis", "who counts, the 6 exclusions, and the ways a stay passes", "there is no measure.", "Initial Population", "Defined at: src/cql/CMS108FHIRVTEProphylaxis.cql:69-70"],
+      ["Blood-clot rules", "VTE", "the starting list of adult hospital stays with no clot or pregnancy", "there is nothing to count.", "Encounter With Age Range And Without VTE Diagnosis Or Obstetrical Conditions", "Defined at: src/cql/VTE.cql:31-33"],
+      ["Joint Commission rules, mostly stroke and comfort care", "TJCOverall", "only the \"day of or day after\" timing rule", "on-time checks fail.", "calendarDayOfOrDayAfter", "Defined at: src/cql/TJCOverall.cql:55-56"],
+      ["Hospital-stay rules", "CQMCommon", "length of stay, ICU location, main diagnosis, the full hospitalization", "no stays can be found at all.", "lengthInDays", "Defined at: src/cql/CQMCommon.cql:69-70"],
+      ["Health-record helpers", "QICoreCommon", "time spans, earliest time, links between records, status codes like \"ruled out\"", "times can't be compared and ruled-out diagnoses can't be skipped.", "toInterval", "Defined at: src/cql/QICoreCommon.cql:362-375"],
+      ["Data readers", "FHIRHelpers", "turning recorded dates, codes and amounts into values the rules can compare, added automatically 396 times", "nothing can be read.", "ToConcept", "Defined at: src/cql/FHIRHelpers.cql:152"],
+      ["Reporting details: race, ethnicity, sex, payer", "SupplementalDataElements", "passing these details along; no count uses them", "no count depends on it, but the measure won't load.", "SDE Ethnicity", "Defined at: src/cql/SupplementalDataElements.cql:23-28"],
+    ];
+
+    await openPanel();
+    await expect(panel.locator(".ruleFilesIntro, .rule-files-intro")).toHaveText("1 file has this measure's own rules. The other 6 hold shared rules, from the most specific (blood clots) to the most general (reading any health record).");
+    await expect(panel.locator(".ruleFilesNote, .rule-files-note")).toHaveText([
+      "CMS doesn't document why the rules are split this way; this is what the files show.",
+      "Remove any one file and the measure won't run, because this measure's file loads all 6. 'Without it' says which results depend on that file.",
+    ]);
+    await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) strong")).toHaveText(ROWS.map((row) => row[0]));
+    await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.map((row) => row[1]));
+    // The 6 used for counting keep the specific-to-general order; SupplementalDataElements comes last, below a divider.
+    await expect(counted.locator(":scope > li :is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.slice(0, 6).map((row) => row[1]));
+    await expect(notCounted.locator(":scope > li :is(.ruleFilesHead, .rule-files-head) small")).toHaveText(["SupplementalDataElements"]);
+    const divider = panel.locator(".ruleFilesDivider, .rule-files-divider");
+    await expect(divider).toHaveText("Packaged, but not used for counting");
+    const [lastCounted, dividerBox, sdeBox] = await Promise.all([counted.locator(":scope > li").last().boundingBox(), divider.boundingBox(), notCounted.locator(":scope > li").first().boundingBox()]);
+    expect(dividerBox.y).toBeGreaterThanOrEqual(lastCounted.y + lastCounted.height - 1);
+    expect(sdeBox.y).toBeGreaterThanOrEqual(dividerBox.y + dividerBox.height - 1);
+    expect(await divider.evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("solid");
+    await expect(rows.locator(":is(.ruleFilesPart, .rule-files-part)")).toHaveText(ROWS.flatMap((row) => [`CMS108 uses it for: ${row[2]}`, `Without it: ${row[3]}`]));
+    await expect(rows.getByRole("button")).toHaveText(Array(7).fill("see the exact lines"));
+    const panelText = (await panel.locator(".ruleFilesBody, .rule-files-body").innerText()).replace(/\b(CMS108FHIRVTEProphylaxis|FHIRHelpers)\b/g, "");
+    expect(panelText).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis/);
+    const overflow = await panel.locator(".ruleFilesBody, .rule-files-body").evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    const roles = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" });
+    for (const [, library, , , title, defined] of ROWS) {
+      await openPanel();
+      await panel.getByRole("button", { name: `see the exact lines: ${library}`, exact: true }).click();
+      await expect(panel).toHaveCount(0);
+      await expect(roles).toBeVisible();
+      await expect(roles.getByRole("heading", { name: title, exact: true })).toBeVisible();
+      await expect(roles.getByRole("region", { name: defined, exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+    }
+
+    // Narrow screens: the link drops under the row's text; nothing scrolls sideways.
+    await page.setViewportSize({ width: 600, height: 1000 });
+    await openPanel();
+    const first = rows.first();
+    const [textBox, linkBox] = await Promise.all([first.locator(".ruleFilesText, .rule-files-text").boundingBox(), first.getByRole("button").boundingBox()]);
+    expect(linkBox.y).toBeGreaterThanOrEqual(textBox.y + textBox.height - 1);
+    expect(await panel.locator(".ruleFilesBody, .rule-files-body").evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
     expect(pageErrors).toEqual([]);
   });
 }

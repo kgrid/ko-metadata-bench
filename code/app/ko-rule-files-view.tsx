@@ -1,0 +1,45 @@
+"use client";
+
+// "7 rule files" panel (server edition). Words come from the KO's library-roles.json through
+// ko-rule-files.js, which the standalone edition shares through a synced copy. Each row's
+// "see the exact lines" opens the existing Role in the measure dialog on that file's lines.
+import { useEffect, useMemo } from "react";
+import { buildRuleFilesModel, RULE_FILES_LABELS as L } from "./ko-rule-files.js";
+import type { RolesTarget } from "./ko-roles-view";
+
+type Props = {
+  objectName: string;
+  paths: string[];
+  read: (path: string) => string | undefined;
+  onClose: () => void;
+  onOpenLines: ((target: RolesTarget) => void) | null;
+};
+type Row = { library: string; label: string; usesFor: string | null; withoutIt: string | null; target: RolesTarget | null; main: boolean; counted: boolean };
+
+export function KoRuleFilesView({ objectName, paths, read, onClose, onOpenLines }: Props) {
+  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
+  const model = useMemo(() => buildRuleFilesModel(paths, read), [paths, read]);
+  if (!model) return null;
+  const rows = model.rows as Row[];
+  const item = (row: Row) => <li key={row.library} className={`ruleFilesRow${row.main ? " ruleFilesMain" : ""}`} aria-label={`${row.label} (${row.library})`}>
+    <div className="ruleFilesText">
+      <p className="ruleFilesHead"><strong>{row.label}</strong> <small>{row.library}</small></p>
+      {row.usesFor && <p className="ruleFilesPart"><span>{model.usesForLabel}</span> {row.usesFor}</p>}
+      {row.withoutIt && <p className="ruleFilesPart"><span>{L.withoutIt}</span> {row.withoutIt}</p>}
+    </div>
+    {row.target && onOpenLines && <button type="button" className="ruleFilesLink" onClick={() => onOpenLines(row.target!)} aria-label={`${L.seeLines}: ${row.library}`}>{L.seeLines}</button>}
+  </li>;
+  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog ruleFilesDialog" role="dialog" aria-modal="true" aria-labelledby="ko-rule-files-title">
+    <header><div><span>{L.dialogKicker}</span><h2 id="ko-rule-files-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
+    <div className="ruleFilesBody">
+      {model.intro && <p className="ruleFilesIntro">{model.intro}</p>}
+      {model.split && <p className="ruleFilesNote">{model.split}</p>}
+      {model.removeAnyFile && <p className="ruleFilesNote">{model.removeAnyFile}</p>}
+      <ol className="ruleFilesRows" aria-label={L.rows}>{rows.filter((row) => row.counted).map(item)}</ol>
+      {rows.some((row) => !row.counted) && <>
+        <p className="ruleFilesDivider" id="ko-rule-files-not-counted">{L.notCounted}</p>
+        <ol className="ruleFilesRows ruleFilesNotCounted" aria-labelledby="ko-rule-files-not-counted">{rows.filter((row) => !row.counted).map(item)}</ol>
+      </>}
+    </div>
+  </section></div>;
+}
