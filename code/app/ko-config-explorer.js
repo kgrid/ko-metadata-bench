@@ -250,7 +250,9 @@ export const valueSetCountText = (included) => `${included.valueSetCount} value 
 export const truncatedText = (item) => `${item.title}: ${n(item.listed)} of ${n(item.total)} codes listed (declared expansion.total ${n(item.total)})`;
 export const engineText = (engine) => `${engine.package} ${engine.version || "(version not declared)"}`;
 export const sdeText = (engine) => engine.calculateSDEs === false ? "not computed (calculateSDEs: false)" : engine.calculateSDEs === true ? "computed (calculateSDEs: true)" : "not declared";
-export const resultText = (result) => `${result.label}: ${result.matches ?? "—"}/${result.rows ?? "—"}`;
+// A recorded result that is a table of test cases shows its match count; any other recorded file (such as the
+// per-stay rule results, a JSON file) shows its label only.
+export const resultText = (result) => (Number.isInteger(result.matches) && Number.isInteger(result.rows) ? `${result.label}: ${result.matches}/${result.rows}` : result.label);
 export const caseText = (mismatch) => `Case ${mismatch.case_number} (${String(mismatch.case_id).slice(0, 8)}): ${mismatch.description}`;
 export const countText = n;
 

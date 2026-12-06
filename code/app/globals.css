@@ -1801,6 +1801,15 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .fhirSourceLink { margin-left: 4px; padding: 0; border: 0; background: none; color: #8e8e93; font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-decoration: underline; cursor: pointer; }
 .fhirExpected > summary, .fhirRecords > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: #1d1d1f; }
 .fhirExpected > section { margin-top: 8px; }
+.fhirWhy { margin: 12px 0; padding: 10px 14px; border: 1px solid #d2d2d7; border-radius: 10px; background: #fff; }
+.fhirWhy > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: #1d1d1f; }
+.fhirWhy p { margin: 6px 0; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.fhirWhyIntro, .fhirWhyFooter { color: #6e6e73; }
+.fhirWhyStay { margin: 8px 0; padding: 6px 0 6px 10px; border-left: 3px solid #d2d2d7; }
+.fhirWhyStay p { margin: 3px 0; }
+.fhirWhyStay ul { margin: 2px 0 4px; padding-left: 18px; font-size: 13px; line-height: 1.45; }
+.fhirWhy cite { color: #8e8e93; font-style: normal; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; overflow-wrap: anywhere; }
+.fhirWhyKnown span { color: #6e6e73; font-weight: 600; }
 .fhirRecords { margin: 12px 0; padding: 10px 14px; border: 1px solid #d2d2d7; border-radius: 10px; background: #fff; }
 .fhirPrefixLegend { flex: 0 1 auto; max-height: 45%; overflow: auto; border-top: 1px solid #d2d2d7; padding-top: 6px; font-size: 11px; color: #3a3a3c; }
 .fhirPrefixLegend summary { cursor: pointer; font-size: 12px; font-weight: 650; color: #1d1d1f; }

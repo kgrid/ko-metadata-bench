@@ -31,6 +31,7 @@ export const FHIR_DATA_LABELS = Object.freeze({
   legendQuotes: "From the knowledge object",
   recordsLine: "These are the records the rules read for this patient.",
   factsTitle: "What the records say",
+  whyTitle: "Why it landed here",
   showRecords: "Show the records",
   showCounts: "Show the answer-key counts",
   descriptionLine: "CMS test description (as written):",
@@ -189,9 +190,108 @@ export function caseHeadline(item) {
   if (!outcome) return null;
   const who = `Test patient ${item.number === null || item.number === undefined ? "(no number)" : `#${item.number}`}`;
   if (outcome.stays === 0) return `${who}: no hospital stay that this measure counts, per CMS's answer key.`;
+  return `${who}: ${outcome.stays} hospital stay${outcome.stays === 1 ? "" : "s"}. CMS's answer key says ${outcomeSaid(outcome)}.`;
+}
+
+// "it did not pass", "1 passed and 1 was set aside": what a set of per-stay counts says, in the Story's words.
+function outcomeSaid(outcome) {
+  if (outcome.stays === 0) return "no hospital stay counted";
   const parts = [[outcome.met, "passed"], [outcome.leftOut, "was set aside"], [outcome.notMet, "did not pass"]].filter(([count]) => count > 0);
-  const said = outcome.stays === 1 ? `it ${parts[0][1]}` : parts.map(([count, word]) => `${count} ${word}`).join(parts.length === 2 ? " and " : ", ").replace(/, ([^,]*)$/, " and $1");
-  return `${who}: ${outcome.stays} hospital stay${outcome.stays === 1 ? "" : "s"}. CMS's answer key says ${said}.`;
+  return outcome.stays === 1 ? `it ${parts[0][1]}` : parts.map(([count, word]) => `${count} ${word}`).join(parts.length === 2 ? " and " : ", ").replace(/, ([^,]*)$/, " and $1");
+}
+
+// "Why it landed here": per stay, which named parts of the KO's exclusion and numerator rules held it,
+// as the engine reported them in the KO's own recorded run (src/cli/run_cms108.js --why). Nothing here is
+// worked out by the Bench: the per-stay results are read from that file, the plain lines from the KO's
+// library-roles.json, and a known difference from the KO's known-limitations file.
+export const WHY_WORDS = Object.freeze({
+  intro: "From running the rules on these records, with the code lists included here.",
+  noStay: "No stay qualified for this measure in this run.",
+  stay: "Stay",
+  result: "Result:",
+  setAsideBecause: "Set aside, because:",
+  passedBecause: "Passed, because:",
+  notSetAside: "Set aside? No: none of the {n} reasons applied.",
+  notPassed: "Passed? No: none of the {n} ways to pass applied.",
+  agrees: "CMS's answer key agrees.",
+  differs: "This run differs from CMS's answer key, which says {said}.",
+  knownDifference: "Known difference, declared by this knowledge object:",
+  footer: "The run says which rules held, not why the others didn't.",
+});
+const WHY_CONFIG = "src/cli/evaluation-config.json";
+
+// Everything "Why it landed here" needs from the KO, or null when any of it is missing.
+export function whyIndex(paths, read) {
+  const present = new Set(paths);
+  if (!present.has(WHY_CONFIG)) return null;
+  const config = parseJson(read(WHY_CONFIG));
+  const declaredIn = config?.includedTerminology?.declaredIn;
+  const terminology = config?.includedTerminology?.terminology;
+  if (!declaredIn || !terminology || !present.has(declaredIn)) return null;
+  const knownText = read(declaredIn) ?? "";
+  const known = parseJson(knownText)?.terminologies?.[terminology];
+  let why = null, whyFile = null;
+  for (const item of config.recordedResults ?? []) {
+    if (item?.terminology !== terminology || !present.has(item.file) || !/\.json$/.test(item.file)) continue;
+    const parsed = parseJson(read(item.file));
+    if (parsed?.terminology === terminology && Array.isArray(parsed?.parts?.setAsideBy?.parts) && Array.isArray(parsed?.parts?.passedBy?.parts) && Array.isArray(parsed?.cases)) { why = parsed; whyFile = item.file; break; }
+  }
+  if (!why) return null;
+  const rolesFile = paths.filter((path) => /(^|\/)library-roles\.json$/.test(path)).sort()[0];
+  const roles = rolesFile ? parseJson(read(rolesFile)) : null;
+  const plain = new Map([...(roles?.walkthrough?.exclusions ?? []), ...(roles?.numeratorPaths?.paths ?? [])]
+    .filter((entry) => entry?.name && entry?.plain).map((entry) => [entry.name, { text: entry.plain, cite: entry.definedAt ?? null }]));
+  const label = (name) => plain.get(name) ?? { text: name, cite: null };
+  const lines = knownText.split("\n");
+  const knownMisses = new Map((known?.known_mismatches ?? []).filter((item) => item?.case_id && item?.reason).map((item) => {
+    const line = lines.findIndex((text) => text.includes(JSON.stringify(item.reason))) + 1;
+    return [item.case_id, { reason: item.reason, source: line ? `${declaredIn}:${line}` : declaredIn }];
+  }));
+  return {
+    file: whyFile,
+    setAsideParts: why.parts.setAsideBy.parts.map((part) => part.name),
+    passedParts: why.parts.passedBy.parts.map((part) => part.name),
+    byCase: new Map(why.cases.map((entry) => [entry.case_id, entry.stays])),
+    label,
+    knownMisses,
+  };
+}
+
+const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
+
+// The section for one case, or null when the KO has no recorded per-stay run for it.
+export function caseWhy(index, item, loaded) {
+  if (!index || !item?.outcome) return null;
+  const stays = index.byCase.get(item.id);
+  if (!Array.isArray(stays)) return null;
+  const tally = { stays: stays.length, met: 0, leftOut: 0, notMet: 0 };
+  const blocks = [];
+  for (const stay of stays) {
+    const pop = stay.populations ?? {};
+    const setAside = pop["denominator-exclusion"] === true, passed = pop.numerator === true;
+    // A stay both set aside and passed has no single place; the KO's run refuses it, and so does this.
+    if (setAside && passed) return null;
+    if (pop["initial-population"] !== true || pop.denominator !== true) return null;
+    if (setAside !== (stay.setAsideBy?.length > 0) || passed !== (stay.passedBy?.length > 0)) return null;
+    const result = setAside ? "set aside" : passed ? "passed" : "did not pass";
+    tally[setAside ? "leftOut" : passed ? "met" : "notMet"] += 1;
+    const resource = loaded?.resources?.find((entry) => `${entry.type}/${entry.id}` === stay.stay)?.resource;
+    const start = dayOf(resource?.period?.start), end = dayOf(resource?.period?.end);
+    const lines = setAside ? [{ text: WHY_WORDS.setAsideBecause, reasons: stay.setAsideBy.map(index.label) }]
+      : passed ? [{ text: WHY_WORDS.passedBecause, reasons: stay.passedBy.map(index.label) }]
+      : [{ text: WHY_WORDS.notSetAside.replace("{n}", index.setAsideParts.length), reasons: [] }, { text: WHY_WORDS.notPassed.replace("{n}", index.passedParts.length), reasons: [] }];
+    blocks.push({ stay: stay.stay, heading: [WHY_WORDS.stay, start && end ? `${start} to ${end}` : start].filter(Boolean).join(" "), result: `${WHY_WORDS.result} ${result}.`, lines });
+  }
+  const agrees = tally.stays === item.outcome.stays && tally.met === item.outcome.met && tally.leftOut === item.outcome.leftOut;
+  const known = agrees ? null : index.knownMisses.get(item.id) ?? null;
+  return {
+    intro: stays.length ? WHY_WORDS.intro : null,
+    noStay: stays.length ? null : WHY_WORDS.noStay,
+    stays: blocks,
+    answerKey: agrees ? (stays.length ? WHY_WORDS.agrees : null) : WHY_WORDS.differs.replace("{said}", outcomeSaid(item.outcome)),
+    known: known && { label: WHY_WORDS.knownDifference, text: known.reason, source: known.source },
+    footer: stays.length ? WHY_WORDS.footer : null,
+  };
 }
 
 // CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.

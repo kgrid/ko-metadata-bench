@@ -244,3 +244,73 @@ test("prefix legend: every CMS108 prefix agrees with its counts; quotes are the 
     assert.equal(list.find((item) => item.number === 128).title.split(" ")[0], "DENXPass", "CMS's own spelling is kept");
   }
 });
+
+// "Why it landed here": the KO's recorded per-stay run (src/cli/run_cms108.js --why), shown as recorded.
+const WHY_FILE = "auxiliary/experiments/01-run-140-test-cases/why_repo_valuesets.json";
+
+test("the recorded per-stay run: no stay is both set aside and passed", () => {
+  for (const [name, ed] of Object.entries({ server: cms108, standalone: standalone108 })) {
+    const why = JSON.parse(ed.read(WHY_FILE));
+    const stays = why.cases.flatMap((entry) => entry.stays.map((stay) => ({ case_id: entry.case_id, ...stay })));
+    const both = stays.filter((stay) => stay.populations["denominator-exclusion"] && stay.populations.numerator);
+    assert.deepEqual(both.map((stay) => `${stay.case_id} ${stay.stay}`), [], `${name}: a stay both set aside and passed has no single place`);
+    assert.equal(stays.length, 138, name);
+  }
+});
+
+test("the recorded per-stay run agrees with the recorded counts, and every part has the KO's plain line", () => {
+  const csv = cms108.read("auxiliary/experiments/01-run-140-test-cases/results_repo_valuesets.csv").trim().split("\n");
+  const parse = (line) => line.match(/"((?:[^"]|"")*)"|[^,]+/g).map((cell) => cell.replace(/^"|"$/g, ""));
+  const head = parse(csv[0]);
+  const why = JSON.parse(cms108.read(WHY_FILE));
+  assert.equal(why.cases.length, 140);
+  for (const line of csv.slice(1)) {
+    const row = Object.fromEntries(parse(line).map((value, index) => [head[index], value]));
+    const stays = why.cases.find((entry) => entry.case_id === row.case_id).stays;
+    for (const code of ["initial-population", "denominator", "denominator-exclusion", "numerator"]) {
+      assert.equal(String(stays.filter((stay) => stay.populations[code]).length), row[`act_${code}`], `${row.case_id} ${code}`);
+    }
+  }
+  const roles = JSON.parse(cms108.read("auxiliary/aux-documentation/library-roles.json"));
+  assert.deepEqual(why.parts.setAsideBy.parts.map((part) => part.name).sort(), roles.walkthrough.exclusions.map((entry) => entry.name).sort());
+  assert.deepEqual(why.parts.passedBy.parts.map((part) => part.name), roles.numeratorPaths.paths.map((entry) => entry.name));
+});
+
+const WHY = {
+  114: { stays: [["Stay 2026-11-01 to 2026-11-26", "Encounter/b1c7d4c2-ec07-4fd5-a561-d19d5649e431", "Result: did not pass.", ["Set aside? No: none of the 6 reasons applied.", "Passed? No: none of the 5 ways to pass applied."]]], answerKey: "CMS's answer key agrees.", known: null },
+  97: { stays: [
+    ["Stay 2026-04-01 to 2026-04-05", "Encounter/e8aa2b12-b4bb-4749-a2ed-d51441efdbda", "Result: set aside.", ["Set aside, because:", "Comfort care was ordered or given between the start of the hospitalization and the day after admission. main:131-134"]],
+    ["Stay 2026-11-01 to 2026-11-26", "Encounter/f6603057-e35f-41ea-9b21-670185382abb", "Result: passed.", ["Passed, because:", "A blood-thinning medicine or a leg device (such as compression) was given between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission. main:170-185"]],
+  ], answerKey: "CMS's answer key agrees.", known: null },
+  128: { stays: [["Stay 2026-09-02 to 2026-12-31", "Encounter/b361588d-c4e6-4511-9d40-4e8b2aaa703c", "Result: did not pass.", ["Set aside? No: none of the 6 reasons applied.", "Passed? No: none of the 5 ways to pass applied."]]],
+    answerKey: "This run differs from CMS's answer key, which says it was set aside.",
+    known: ["The principal procedure code, ICD-10-PCS 0F150D3, is in the full General Surgery value set but absent from the cut-off copy (first 1,000 of 3,608 codes), so the stay is not excluded.", "src/cli/known-limitations.json:18"] },
+  145: { stays: [["Stay 2026-11-01 to 2026-11-26", "Encounter/51ddeb00-e6f2-4395-910a-c4572f340c85", "Result: passed.", ["Passed, because:", "The patient refused medicine or a leg device, dated between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission. main:404-406"]]], answerKey: "CMS's answer key agrees.", known: null },
+};
+
+test("why it landed here, per stay, in both editions; only the declared known miss differs from CMS's answer key", () => {
+  for (const [name, ed] of Object.entries({ server: cms108, standalone: standalone108 })) {
+    const index = X.whyIndex(ed.paths, ed.read);
+    assert.equal(index.file, WHY_FILE, name);
+    const list = editions[name];
+    const flat = (why) => ({
+      stays: why.stays.map((stay) => [stay.heading, stay.stay, stay.result, stay.lines.flatMap((line) => [line.text, ...line.reasons.map((reason) => [reason.text, reason.cite].filter(Boolean).join(" "))])]),
+      answerKey: why.answerKey, known: why.known && [why.known.text, why.known.source],
+    });
+    for (const [number, expected] of Object.entries(WHY)) {
+      const item = list.find((entry) => entry.number === Number(number));
+      assert.deepEqual(flat(X.caseWhy(index, item, X.loadCase(ed.paths, ed.read, item.id))), expected, `${name} #${number}`);
+    }
+    const differing = [], noStay = [];
+    for (const item of list) {
+      const why = X.caseWhy(index, item, X.loadCase(ed.paths, ed.read, item.id));
+      assert.ok(why, `${name} #${item.number} has the section`);
+      if (why.noStay) { noStay.push(item.number); assert.deepEqual(why, { intro: null, noStay: "No stay qualified for this measure in this run.", stays: [], answerKey: null, known: null, footer: null }); }
+      else assert.equal(why.footer, "The run says which rules held, not why the others didn't.");
+      if (why.answerKey?.startsWith("This run differs")) differing.push(item.number);
+    }
+    assert.deepEqual(differing, [128], name);
+    assert.equal(noStay.length, 7, name);
+    assert.deepEqual(noStay.sort((a, b) => a - b), list.filter((item) => item.outcome.stays === 0).map((item) => item.number).sort((a, b) => a - b), name);
+  }
+});

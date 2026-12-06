@@ -6,8 +6,8 @@
 // the records hold; the answer-key counts and the records themselves are one click away.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import {
-  caseFacts, caseHeadline, caseLabel, caseListLine, caseSummary, codeListIndex, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
-  prefixLegend, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
+  caseFacts, caseHeadline, caseWhy, caseLabel, caseListLine, caseSummary, codeListIndex, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
+  prefixLegend, whyIndex, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
 type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
@@ -28,6 +28,8 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
   const loaded = useMemo(() => caseId ? loadCase(paths, read, caseId) : null, [paths, read, caseId]);
   const summary = useMemo(() => loaded ? caseSummary(loaded) : null, [loaded]);
   const facts = useMemo(() => loaded ? caseFacts(loaded, lists) : [], [loaded, lists]);
+  const whyData = useMemo(() => whyIndex(paths, read), [paths, read]);
+  const why = useMemo(() => caseWhy(whyData, selected, loaded), [whyData, selected, loaded]);
   const inventory = useMemo(() => loaded ? resourceInventory(loaded) : [], [loaded]);
   const entry = loaded && resourceKey ? findResource(loaded, resourceKey) : null;
   const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); setRecordsOpen(false); };
@@ -57,6 +59,19 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
         {facts.length > 0 && <section className="fhirCaseFacts" aria-label={L.factsTitle}><h4>{L.factsTitle}</h4>
           <ul>{facts.map((fact, index) => <li key={index}><span className="fhirFactLabel">{fact.label}:</span> {fact.text} {fact.sources.map((key, index) => <Fragment key={key}>{index > 0 && " "}<button type="button" className="fhirSourceLink" onClick={() => openResource(key)} aria-label={`Open ${key}`}>{`${key.split("/")[0]}/${key.split("/")[1].slice(0, 8)}`}</button></Fragment>)}</li>)}</ul>
         </section>}
+        {why && <details key={`why-${caseId}`} className="fhirWhy" open><summary>{L.whyTitle}</summary><section aria-label={L.whyTitle}>
+          {why.noStay && <p className="fhirWhyNoStay">{why.noStay}</p>}
+          {why.intro && <p className="fhirWhyIntro">{why.intro}</p>}
+          {why.stays.map((stay) => <div key={stay.stay} className="fhirWhyStay" role="group" aria-label={stay.heading}>
+            <p className="fhirWhyHead"><strong>{stay.heading}</strong> <button type="button" className="fhirSourceLink" onClick={() => openResource(stay.stay)} aria-label={`Open ${stay.stay}`}>{`${stay.stay.split("/")[0]}/${stay.stay.split("/")[1].slice(0, 8)}`}</button></p>
+            <p className="fhirWhyResult">{stay.result}</p>
+            {stay.lines.map((line, index) => <Fragment key={index}><p className="fhirWhyLine">{line.text}</p>
+              {line.reasons.length > 0 && <ul>{line.reasons.map((reason: { text: string; cite: string | null }, index: number) => <li key={index}>{reason.text}{reason.cite && <> <cite>{reason.cite}</cite></>}</li>)}</ul>}</Fragment>)}
+          </div>)}
+          {why.answerKey && <p className="fhirWhyAnswerKey">{why.answerKey}</p>}
+          {why.known && <p className="fhirWhyKnown"><span>{why.known.label}</span> &ldquo;{why.known.text}&rdquo; <cite>{why.known.source}</cite></p>}
+          {why.footer && <p className="fhirWhyFooter">{why.footer}</p>}
+        </section></details>}
         {loaded.expected && <details key={caseId} className="fhirExpected"><summary>{L.showCounts}</summary><section aria-label="Expected test result">
           <h4>{L.expected}</h4>
           <dl>{loaded.expected.populations.map((population) => <div key={population.code}><dt>{population.label}</dt><dd>{population.count ?? "—"}</dd></div>)}</dl>

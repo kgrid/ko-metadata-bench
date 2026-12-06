@@ -103,7 +103,7 @@ test("the non-CQL citations hold what they claim", () => {
   const [config, cli] = K.citationsIn(computed, roles.files);
   assert.equal(config.ref, "src/cli/evaluation-config.json:10");
   assert.match(lineAt(ed, config), /"calculateSDEs": false/);
-  assert.equal(cli.ref, "cli:259");
+  assert.equal(cli.ref, "cli:336");
   assert.match(lineAt(ed, cli), /calculateSDEs: CONFIG\.calculation\.calculateSDEs/);
   assert.match(lineAt(ed, cite("elm02:4104")), /"name" : "Intervention Comfort Measures"/);
   assert.match(lineAt(ed, cite("elm02:4861")), /"name" : "fromDayOfStartOfHospitalizationToDayAfterAdmission"/);

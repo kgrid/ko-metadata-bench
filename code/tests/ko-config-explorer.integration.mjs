@@ -113,6 +113,8 @@ test("known limitation and recorded results agree with the result files", () => 
   assert.deepEqual(results.map((item) => X.resultText(item)), [
     "Recorded CLI result with the included CMS copies: 139/140",
     "Recorded run with the external VSAC release, not reproducible from this package: 140/140",
+    // Not a table of test cases, so no match count: the label alone.
+    "Recorded per-stay results with the included CMS copies: which named parts set each stay aside or passed it",
   ]);
   assert.equal(results[0].matches, knownLimitation.expected.match);
 });
@@ -158,6 +160,6 @@ test("no embedded file in either edition matches the two VSAC sha256 values the 
     let checked = 0;
     for (const [path, text] of Object.entries(files)) { assert.ok(!hashes.includes(sha256(Buffer.from(text, "utf8"))), `${name} ${path}`); checked += 1; }
     for (const [path, base64] of Object.entries(binaries)) { assert.ok(!hashes.includes(sha256(Buffer.from(base64, "base64"))), `${name} ${path}`); checked += 1; }
-    assert.equal(checked, 1303, `${name} checked every embedded file`);
+    assert.equal(checked, 1304, `${name} checked every embedded file`);
   }
 });

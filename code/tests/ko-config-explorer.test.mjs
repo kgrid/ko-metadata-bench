@@ -131,3 +131,8 @@ test("each tab's top sentence and the Settings summary come from the model; a va
   assert.equal(X.CONFIG_LABELS.topDependency, "Why the full code lists aren't included, and how to get them.");
   assert.equal(X.CONFIG_LABELS.showDetails, "Show details");
 });
+
+test("a recorded result shows a match count only when it is a table of test cases", () => {
+  assert.equal(X.resultText({ label: "Run", matches: 2, rows: 3 }), "Run: 2/3");
+  assert.equal(X.resultText({ label: "Per-stay results", matches: null, rows: null }), "Per-stay results");
+});

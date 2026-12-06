@@ -117,7 +117,7 @@ test("title prefixes: the legend appears only when every case's prefix agrees wi
 test("the standalone FHIR view inserts outcomes and legend values only through escapeHtml", () => {
   const view = read("outputs/Knowledge-Object-Workbench.html").match(/\/\* FHIR_DATA_VIEW_START[\s\S]*?\/\* FHIR_DATA_VIEW_END \*\//)[0];
   // Function results: always inside e(...), never inserted bare.
-  for (const call of ["X.caseListLine(item)", "headline", "fact.label", "fact.text", "expected.description", "L.descriptionLine", "L.recordsLine", "L.factsTitle", "L.showCounts", "L.showRecords"]) {
+  for (const call of ["X.caseListLine(item)", "headline", "fact.label", "fact.text", "expected.description", "L.descriptionLine", "L.recordsLine", "L.factsTitle", "L.showCounts", "L.showRecords", "L.whyTitle", "why.noStay", "why.intro", "stay.heading", "stay.result", "line.text", "reason.text", "reason.cite", "why.answerKey", "why.known.label", "why.known.text", "why.known.source", "why.footer"]) {
     assert.ok(view.includes(`\${e(${call})}`), `${call} is shown escaped`);
     assert.ok(!view.includes(`\${${call}}`), `${call} is never shown unescaped`);
   }
@@ -183,4 +183,45 @@ test("facts: a missing field leaves its fact out instead of guessing", () => {
   assert.equal(X.ageOn("1975-01-02", "2026-01-01"), 50);
   assert.equal(X.ageOn("1975-01-02", "2026-01-02"), 51);
   assert.equal(X.ageOn("", "2026-01-02"), null);
+});
+
+// A tiny KO with a recorded per-stay run, shaped like src/cli/run_cms108.js --why output.
+const whyKo = (stays, extra = {}) => {
+  const files = {
+    "src/cli/evaluation-config.json": JSON.stringify({ includedTerminology: { terminology: "t", declaredIn: "src/cli/known.json" }, recordedResults: [{ file: "why.json", terminology: "t" }] }),
+    "src/cli/known.json": JSON.stringify({ terminologies: { t: { known_mismatches: [{ case_id: "c", reason: "A declared reason." }] } } }, null, 2),
+    "why.json": JSON.stringify({ terminology: "t", parts: { setAsideBy: { parts: [{ name: "Short" }, { name: "Comfort" }] }, passedBy: { parts: [{ name: "Given" }] } }, cases: [{ case_id: "c", stays }] }),
+    "docs/library-roles.json": JSON.stringify({ walkthrough: { exclusions: [{ name: "Short", plain: "The stay was short.", definedAt: "main:1-2" }] }, numeratorPaths: { paths: [{ name: "Given", plain: "Medicine was given.", definedAt: "main:3" }] } }),
+    ...extra,
+  };
+  return X.whyIndex(Object.keys(files), (path) => files[path]);
+};
+const pops = (dx, n) => ({ "initial-population": true, denominator: true, "denominator-exclusion": dx, numerator: n });
+const encounter = caseOf([{ resourceType: "Encounter", id: "e1", class: { code: "IMP" }, period: { start: "2026-04-01T08:00:00Z", end: "2026-04-05T08:00:00Z" } }]);
+const whyItem = (populations) => ({ id: "c", outcome: X.expectedOutcome(populations) });
+
+test("why it landed here: per stay, the named parts the run reports, in the KO's plain words", () => {
+  const passed = X.caseWhy(whyKo([{ stay: "Encounter/e1", populations: pops(false, true), setAsideBy: [], passedBy: ["Given"] }]), whyItem(counts(1, 1, 0, 1)), encounter);
+  assert.deepEqual(passed.stays, [{ stay: "Encounter/e1", heading: "Stay 2026-04-01 to 2026-04-05", result: "Result: passed.", lines: [{ text: "Passed, because:", reasons: [{ text: "Medicine was given.", cite: "main:3" }] }] }]);
+  assert.equal(passed.answerKey, "CMS's answer key agrees.");
+  assert.equal(passed.known, null);
+  // A part with no plain line in the KO is shown by its own name, never reworded.
+  const aside = X.caseWhy(whyKo([{ stay: "Encounter/e1", populations: pops(true, false), setAsideBy: ["Short", "Comfort"], passedBy: [] }]), whyItem(counts(1, 1, 1, 0)), encounter);
+  assert.deepEqual(aside.stays[0].lines, [{ text: "Set aside, because:", reasons: [{ text: "The stay was short.", cite: "main:1-2" }, { text: "Comfort", cite: null }] }]);
+  const neither = X.caseWhy(whyKo([{ stay: "Encounter/e1", populations: pops(false, false), setAsideBy: [], passedBy: [] }]), whyItem(counts(1, 1, 1, 0)), encounter);
+  assert.deepEqual(neither.stays[0].lines.map((line) => line.text), ["Set aside? No: none of the 2 reasons applied.", "Passed? No: none of the 1 ways to pass applied."]);
+  assert.equal(neither.answerKey, "This run differs from CMS's answer key, which says it was set aside.");
+  assert.deepEqual(neither.known, { label: "Known difference, declared by this knowledge object:", text: "A declared reason.", source: "src/cli/known.json:7" });
+  const none = X.caseWhy(whyKo([]), whyItem(counts(0, 0, 0, 0)), encounter);
+  assert.deepEqual(none, { intro: null, noStay: "No stay qualified for this measure in this run.", stays: [], answerKey: null, known: null, footer: null });
+});
+
+test("why it landed here is not shown when a stay is both set aside and passed, or the run disagrees with itself", () => {
+  const both = whyKo([{ stay: "Encounter/e1", populations: pops(true, true), setAsideBy: ["Short"], passedBy: ["Given"] }]);
+  assert.equal(X.caseWhy(both, whyItem(counts(1, 1, 1, 0)), encounter), null);
+  const noParts = whyKo([{ stay: "Encounter/e1", populations: pops(true, false), setAsideBy: [], passedBy: [] }]);
+  assert.equal(X.caseWhy(noParts, whyItem(counts(1, 1, 1, 0)), encounter), null);
+  // No recorded per-stay run for the included code lists: no section.
+  assert.equal(whyKo([], { "src/cli/evaluation-config.json": JSON.stringify({ includedTerminology: { terminology: "t", declaredIn: "src/cli/known.json" }, recordedResults: [] }) }), null);
+  assert.equal(X.caseWhy(null, whyItem(counts(1, 1, 0, 1)), encounter), null);
 });

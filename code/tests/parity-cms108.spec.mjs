@@ -27,7 +27,7 @@ for (const [edition, url] of [
     await page.getByRole("button", { name: /^Open VTE Prophylaxis DQM KO files$/ }).click();
 
     const picker = page.getByLabel("Browse files");
-    await expect(picker.locator("option")).toHaveCount(1303);
+    await expect(picker.locator("option")).toHaveCount(1304);
     await picker.selectOption("specs/CMS108FHIR-v1.0.000-FHIR.html");
     await expect(page.locator(".koReader code, .ko-reader code").last()).toContainText("<!DOCTYPE html>");
     await picker.selectOption("src/cli/run_cms108.js");
@@ -73,6 +73,20 @@ for (const [edition, url] of [
       /^Hospital stay in the records: 2026-09-02 to 2026-12-31, 120 calendar days Encounter\/b361588d$/,
       /^Procedure done: Bypass Right Hepatic Duct to Duodenum with Intraluminal Device, Open Approach, 2026-09-02 Procedure\/31285a8f$/,
     ]);
+    // Why it landed here: open, per stay, from the KO's recorded run; #128 is the declared known miss.
+    const whyBox = dialog.locator("details.fhirWhy, details.fhir-why");
+    const why = dialog.getByRole("region", { name: "Why it landed here" });
+    await expect(whyBox).toHaveAttribute("open", "");
+    await expect(whyBox.locator("summary")).toHaveText("Why it landed here");
+    await expect(why.locator(":is(.fhirWhyStay, .fhir-why-stay)")).toHaveCount(1);
+    await expect(why.getByRole("group", { name: "Stay 2026-09-02 to 2026-12-31" }).locator("p")).toHaveText([
+      "Stay 2026-09-02 to 2026-12-31 Encounter/b361588d",
+      "Result: did not pass.",
+      "Set aside? No: none of the 6 reasons applied.",
+      "Passed? No: none of the 5 ways to pass applied.",
+    ]);
+    await expect(why.locator(":is(.fhirWhyAnswerKey, .fhir-why-answer-key)")).toHaveText("This run differs from CMS's answer key, which says it was set aside.");
+    await expect(why.locator(":is(.fhirWhyKnown, .fhir-why-known)")).toHaveText("Known difference, declared by this knowledge object: \u201cThe principal procedure code, ICD-10-PCS 0F150D3, is in the full General Surgery value set but absent from the cut-off copy (first 1,000 of 3,608 codes), so the stay is not excluded.\u201d src/cli/known-limitations.json:18");
     const countsBox = dialog.locator("details.fhirExpected, details.fhir-expected");
     const records = dialog.locator("details.fhirRecords, details.fhir-records");
     await expect(countsBox.locator("summary")).toHaveText("Show the answer-key counts");
@@ -119,7 +133,26 @@ for (const [edition, url] of [
       await countsBox.locator("summary").click();
       await expect(expected.locator("dl > div dd")).toHaveText(counts);
       await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText(`Expected outcome, per hospital stay (from the counts above): ${outcome}`);
+      await expect(whyBox).toHaveAttribute("open", "");
+      await expect(why.locator(":is(.fhirWhyStay, .fhir-why-stay)")).toHaveCount(2);
+      await expect(why.locator(":is(.fhirWhyAnswerKey, .fhir-why-answer-key)")).toHaveText("CMS's answer key agrees.");
     }
+    // #97, stay by stay: the named part that set one aside and the one that passed the other.
+    await expect(why.getByRole("group", { name: "Stay 2026-04-01 to 2026-04-05" }).locator("p, li")).toHaveText([
+      "Stay 2026-04-01 to 2026-04-05 Encounter/e8aa2b12", "Result: set aside.", "Set aside, because:",
+      "Comfort care was ordered or given between the start of the hospitalization and the day after admission. main:131-134",
+    ]);
+    await expect(why.getByRole("group", { name: "Stay 2026-11-01 to 2026-11-26" }).locator("li")).toHaveText(/^A blood-thinning medicine or a leg device \(such as compression\) was given .* main:170-185$/);
+    // A stay's record name opens the records on that stay.
+    await why.getByRole("button", { name: "Open Encounter/e8aa2b12-b4bb-4749-a2ed-d51441efdbda", exact: true }).click();
+    await expect(records).toHaveAttribute("open", "");
+    await expect(dialog.getByRole("article", { name: "Encounter/e8aa2b12-b4bb-4749-a2ed-d51441efdbda" })).toBeVisible();
+
+    // A test patient with no stay in the measure: one sentence, nothing more.
+    await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("EncDxVTE");
+    await caseButtons.filter({ hasText: /^7 · / }).click();
+    await expect(whyBox).toHaveAttribute("open", "");
+    await expect(why.locator("p")).toHaveText(["No stay qualified for this measure in this run."]);
 
     // A fact's record name opens the records on that record.
     await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("INR30");
@@ -249,7 +282,7 @@ for (const [edition, url] of [
     await expect(sde).toContainText("Computed by the CLI");
     await expect(sde.locator("dt", { hasText: /^How we know$/ })).toHaveCount(1);
     await expect(roles.locator("dt", { hasText: /^Evidence$/ })).toHaveCount(0);
-    await expect(sde).toContainText("no (calculateSDEs: false at src/cli/evaluation-config.json:10, passed to the engine at cli:259)");
+    await expect(sde).toContainText("no (calculateSDEs: false at src/cli/evaluation-config.json:10, passed to the engine at cli:336)");
     // The only such word is in the KO's own negation, which the section shows under "How these roles were checked".
     const shownText = (await roles.innerText()).replace("Nothing in this file says a library was evaluated in a run.", "");
     expect(shownText).not.toMatch(/\b(evaluated|executed|ran)\b|\bwas run\b/i);
@@ -415,6 +448,8 @@ for (const [edition, url] of [
     // Arriving from the Story, the case reads in one sentence; the records stay closed.
     await expect(fhir.getByRole("region", { name: "This test patient" }).locator("p").first()).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
     await expect(fhir.locator("details.fhirRecords, details.fhir-records")).not.toHaveAttribute("open", "");
+    await expect(fhir.locator("details.fhirWhy, details.fhir-why")).toHaveAttribute("open", "");
+    await expect(fhir.getByRole("region", { name: "Why it landed here" }).locator(":is(.fhirWhyResult, .fhir-why-result)")).toHaveText("Result: did not pass.");
     await closeAll();
 
     // The 28 list links to the 6 kinds of set-aside.
