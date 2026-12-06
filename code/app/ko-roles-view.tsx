@@ -34,7 +34,7 @@ export const rolesModelFor = (paths: string[], read: Read) => buildRolesModel(pa
 type Segment = { text: string; citation?: Citation };
 type AsideSegment = Segment | { aside: { open: string; parts: Segment[]; close: string } };
 
-// Citation-only parentheticals are wrapped in .rolesSource, which the section hides until "Show sources" is on.
+// Citation-only parentheticals are wrapped in .rolesSource, which the section hides until "Show file and line numbers" is on.
 function Statement({ text, files, onSelect }: { text: string; files: Record<string, string>; onSelect: (target: RolesTarget) => void }) {
   const part = (segment: Segment, index: number) => segment.citation
     ? <button key={index} type="button" className="rolesCite" title={lineRangeText(segment.citation)} onClick={() => onSelect({ kind: "citation", citation: segment.citation! })}>{segment.text}</button>

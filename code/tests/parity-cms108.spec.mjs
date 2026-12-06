@@ -177,7 +177,7 @@ for (const [edition, url] of [
     }
     await expect(roles.getByRole("button", { name: "Open the 6 exclusions", exact: true })).toBeVisible();
     await expect(roles.getByRole("button", { name: "Open walkthrough and CQL" })).toHaveCount(0);
-    const sources = roles.getByRole("button", { name: "Show sources", exact: true });
+    const sources = roles.getByRole("button", { name: "Show file and line numbers", exact: true });
     await expect(sources).toHaveAttribute("aria-pressed", "false");
     const tjcSentence = roles.getByRole("article", { name: "TJCOverall role" }).locator(".knowledgeRoleSentence, .knowledge-role-sentence");
     await expect(tjcSentence).toHaveText("Supplies one date rule CMS108 uses: the window made of a given day and the day after it.", { useInnerText: true });
@@ -288,7 +288,8 @@ for (const [edition, url] of [
       "77 of 110",
     ]);
     await expect(body.locator(":scope > :is(.storyLine, .story-line)")).toHaveText([
-      "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.",
+      "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.",
+      "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
       "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
     ]);
     await expect(story.getByText("These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.", { exact: true })).toBeVisible();
@@ -370,10 +371,10 @@ for (const [edition, url] of [
     await expect(why).toHaveCount(0);
     await expect(story).toBeVisible();
 
-    // The rules line opens the rule files; "Why one differs" opens CONFIG on that tab.
-    await story.getByRole("button", { name: "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.", exact: true }).click();
+    // The rules line opens "What's in the box"; "Why one differs" opens CONFIG on that tab.
+    await story.getByRole("button", { name: "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.", exact: true }).click();
     await expect(story).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Rule files" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "What's in the box" })).toBeVisible();
     await closeAll();
     await openStory();
     await story.getByRole("button", { name: "Why one differs", exact: true }).click();
@@ -400,41 +401,44 @@ for (const [edition, url] of [
     expect(pageErrors).toEqual([]);
   });
 
-  test(`${edition} rule files panel explains the 7 files in plain words, each row opening its exact lines`, async ({ page }) => {
+  test(`${edition} What's in the box explains the cover sheet, the 7 rule files and the code lists in plain words, each row opening its lines or the code lists`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     const story = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Story" });
-    const panel = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Rule files" });
-    const counted = panel.getByRole("list", { name: "Rule files, from this measure's own to the most general" });
+    const panel = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "What's in the box" });
+    const counted = panel.getByRole("list", { name: "What's in the box, from the cover sheet to the code lists" });
     const notCounted = panel.getByRole("list", { name: "Packaged, but not used for counting" });
     const rows = panel.locator(":is(.ruleFilesRows, .rule-files-rows) > li");
     const openPanel = async () => {
       await page.goto(url);
       await page.waitForFunction(() => Boolean(window.FDOBench?.access));
       await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
-      await story.getByRole("button", { name: "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.", exact: true }).click();
+      await story.getByRole("button", { name: "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.", exact: true }).click();
       await expect(panel).toBeVisible();
     };
+    // [label, small name, uses it for, without it, lines title, first lines block]; the code lists open CONFIG instead.
     const ROWS = [
+      ["Cover sheet: the Measure file", "CMS108FHIRVTEProphylaxis.json (Measure)", "the measure's name and year, which rule file to start from, which 4 rules make the fraction, and that it counts hospital stays", "the program stops before it starts: it doesn't know which rules to run or what to count.", "measure:2066-2158", "Cited lines: src/measure/CMS108FHIRVTEProphylaxis.json:2066-2158"],
       ["This measure's own rules", "CMS108FHIRVTEProphylaxis", "who counts, the 6 exclusions, and the ways a stay passes", "there is no measure.", "Initial Population", "Defined at: src/cql/CMS108FHIRVTEProphylaxis.cql:69-70"],
       ["Blood-clot rules", "VTE", "the starting list of adult hospital stays with no clot or pregnancy", "there is nothing to count.", "Encounter With Age Range And Without VTE Diagnosis Or Obstetrical Conditions", "Defined at: src/cql/VTE.cql:31-33"],
       ["Joint Commission rules, mostly stroke and comfort care", "TJCOverall", "only the \"day of or day after\" timing rule", "on-time checks fail.", "calendarDayOfOrDayAfter", "Defined at: src/cql/TJCOverall.cql:55-56"],
       ["Hospital-stay rules", "CQMCommon", "length of stay, ICU location, main diagnosis, the full hospitalization", "no stays can be found at all.", "lengthInDays", "Defined at: src/cql/CQMCommon.cql:69-70"],
       ["Health-record helpers", "QICoreCommon", "time spans, earliest time, links between records, status codes like \"ruled out\"", "times can't be compared and ruled-out diagnoses can't be skipped.", "toInterval", "Defined at: src/cql/QICoreCommon.cql:362-375"],
       ["Data readers", "FHIRHelpers", "turning recorded dates, codes and amounts into values the rules can compare, added automatically 396 times", "nothing can be read.", "ToConcept", "Defined at: src/cql/FHIRHelpers.cql:152"],
+      ["Code lists", "valuesets/cms-cutoff-c55c7058", "the lists of medical codes the rules check against (53 lists, CMS's own copies; 3 are cut short at 1,000 codes)", "the program can't check a single patient: no diagnosis, drug or procedure can be recognised.", null, null],
       ["Reporting details: race, ethnicity, sex, payer", "SupplementalDataElements", "passing these details along; no count uses them", "no count depends on it, but the measure won't load.", "SDE Ethnicity", "Defined at: src/cql/SupplementalDataElements.cql:23-28"],
     ];
 
     await openPanel();
-    await expect(panel.locator(".ruleFilesIntro, .rule-files-intro")).toHaveText("1 file has this measure's own rules. The other 6 hold shared rules, from the most specific (blood clots) to the most general (reading any health record).");
+    await expect(panel.locator(".ruleFilesIntro, .rule-files-intro")).toHaveText("1 cover sheet says what to count. 1 file has this measure's own rules; the other 6 hold shared rules, from the most specific (blood clots) to the most general (reading any health record). 53 code lists say which medical codes count.");
     await expect(panel.locator(".ruleFilesNote, .rule-files-note")).toHaveText([
       "CMS doesn't document why the rules are split this way; this is what the files show.",
-      "Remove any one file and the measure won't run, because this measure's file loads all 6. 'Without it' says which results depend on that file.",
+      "Remove the cover sheet, any one rule file or the code lists, and the measure won't run. 'Without it' says what depends on each.",
     ]);
     await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) strong")).toHaveText(ROWS.map((row) => row[0]));
     await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.map((row) => row[1]));
-    // The 6 used for counting keep the specific-to-general order; SupplementalDataElements comes last, below a divider.
-    await expect(counted.locator(":scope > li :is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.slice(0, 6).map((row) => row[1]));
+    // The cover sheet first; the 6 used for counting keep the specific-to-general order; the code lists next; SupplementalDataElements last, below a divider.
+    await expect(counted.locator(":scope > li :is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.slice(0, 8).map((row) => row[1]));
     await expect(notCounted.locator(":scope > li :is(.ruleFilesHead, .rule-files-head) small")).toHaveText(["SupplementalDataElements"]);
     const divider = panel.locator(".ruleFilesDivider, .rule-files-divider");
     await expect(divider).toHaveText("Packaged, but not used for counting");
@@ -443,14 +447,19 @@ for (const [edition, url] of [
     expect(sdeBox.y).toBeGreaterThanOrEqual(dividerBox.y + dividerBox.height - 1);
     expect(await divider.evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe("solid");
     await expect(rows.locator(":is(.ruleFilesPart, .rule-files-part)")).toHaveText(ROWS.flatMap((row) => [`CMS108 uses it for: ${row[2]}`, `Without it: ${row[3]}`]));
-    await expect(rows.getByRole("button")).toHaveText(Array(7).fill("see the exact lines"));
+    await expect(rows.getByRole("button")).toHaveText(ROWS.map((row) => row[4] ? "see the exact lines" : "see the code lists"));
+    // The run line closes the panel, below the last row.
+    const runLine = panel.locator(".ruleFilesRun, .rule-files-run");
+    await expect(runLine).toHaveText("To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.");
+    const [lastRow, runBox] = await Promise.all([rows.last().boundingBox(), runLine.boundingBox()]);
+    expect(runBox.y).toBeGreaterThanOrEqual(lastRow.y + lastRow.height - 1);
     const panelText = (await panel.locator(".ruleFilesBody, .rule-files-body").innerText()).replace(/\b(CMS108FHIRVTEProphylaxis|FHIRHelpers)\b/g, "");
     expect(panelText).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis/);
     const overflow = await panel.locator(".ruleFilesBody, .rule-files-body").evaluate((element) => element.scrollWidth - element.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
     const roles = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" });
-    for (const [, library, , , title, defined] of ROWS) {
+    for (const [, library, , , title, defined] of ROWS.filter((row) => row[4])) {
       await openPanel();
       await panel.getByRole("button", { name: `see the exact lines: ${library}`, exact: true }).click();
       await expect(panel).toHaveCount(0);
@@ -460,6 +469,29 @@ for (const [edition, url] of [
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
+
+    // The card's header row opens the same panel from a button right after Start here.
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    const boxButton = page.getByRole("button", { name: "Open What's in the box for VTE Prophylaxis DQM KO", exact: true });
+    await expect(boxButton).toHaveText(/^What's in the box$/i);
+    const headerButtons = await boxButton.locator("xpath=..").locator(":scope > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+    expect(headerButtons.indexOf("Open What's in the box for VTE Prophylaxis DQM KO")).toBe(headerButtons.indexOf("Start here with VTE Prophylaxis DQM KO") + 1);
+    await boxButton.click();
+    await expect(panel).toBeVisible();
+    await expect(rows).toHaveCount(ROWS.length);
+    await expect(panel.locator(".ruleFilesIntro, .rule-files-intro")).toHaveText(/^1 cover sheet says what to count\./);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    // "see the code lists" opens CONFIG on its Value sets tab.
+    await openPanel();
+    await panel.getByRole("button", { name: "see the code lists", exact: true }).click();
+    await expect(panel).toHaveCount(0);
+    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 
     // Narrow screens: the link drops under the row's text; nothing scrolls sideways.
     await page.setViewportSize({ width: 600, height: 1000 });

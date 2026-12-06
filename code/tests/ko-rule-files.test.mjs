@@ -37,7 +37,7 @@ const panel = (label, extra = {}) => ({ label, usesFor: `${label} uses`, without
 const entry = (name, extra = {}) => ({ library: name, panel: panel(name), definitionsUsed: [{ name: `${name}Def` }], ...extra });
 
 // Shaped like CMS108: the main library includes all 6; the shared ones include each other down to FHIRHelpers.
-function fixture({ declared = ["Main", "Topic", "Steward", "Hospital", "Helpers", "FHIRHelpers", "Report"], rulesPanel = {}, walkthrough = true, cmsId = "108FHIR", status = {} } = {}) {
+function fixture({ declared = ["Main", "Topic", "Steward", "Hospital", "Helpers", "FHIRHelpers", "Report"], rulesPanel = {}, walkthrough = true, cmsId = "108FHIR", status = {}, box = false } = {}) {
   const tree = {
     Main: ["Hospital", "Helpers", "FHIRHelpers", "Report", "Steward", "Topic"],
     Topic: ["FHIRHelpers", "Helpers", "Hospital"],
@@ -58,6 +58,25 @@ function fixture({ declared = ["Main", "Topic", "Steward", "Hospital", "Helpers"
     }),
   };
   for (const [name, includes] of Object.entries(tree)) files[`src/library/${name}.json`] = library(name, includes, name === "Main" ? mainElm : null);
+  if (box) {
+    // The included terminology: 3 value sets, 1 of them listing fewer codes than its declared total; a README and a nested file are not counted.
+    files["src/cli/evaluation-config.json"] = JSON.stringify({ includedTerminology: { terminology: "copies", declaredIn: "src/cli/known.json" } });
+    files["src/cli/known.json"] = JSON.stringify({ terminologies: { copies: { path: "vs/copies" } } });
+    const valueSet = (id, total, listed) => JSON.stringify({ resourceType: "ValueSet", url: `http://example.org/ValueSet/${id}`, expansion: { total, contains: Array.from({ length: listed }, (_, n) => ({ code: String(n) })) } });
+    files["vs/copies/a.json"] = valueSet("a", 2, 2);
+    files["vs/copies/b.json"] = valueSet("b", 5, 3);
+    files["vs/copies/c.json"] = valueSet("c", 1, 1);
+    files["vs/copies/README.md"] = "notes";
+    files["vs/copies/old/d.json"] = valueSet("d", 1, 1);
+    const roles = JSON.parse(files["docs/library-roles.json"]);
+    roles.files = { measure: "src/measure/M.json" };
+    Object.assign(roles.rulesPanel, {
+      coverSheet: { file: "src/measure/M.json", label: "Cover sheet", usesFor: "which rule file to start from", withoutIt: "nothing runs.", lines: "measure:1-3", sources: ["measure:1"] },
+      codeLists: { label: "Code lists", usesFor: "{codeListCount} lists; {cutShortCount} cut short", withoutIt: "no code is recognised.", sources: [] },
+      runLine: "A program runs the {ruleFileCount} files on each patient.",
+    });
+    files["docs/library-roles.json"] = JSON.stringify(roles);
+  }
   return { paths: Object.keys(files), read: (path) => files[path] };
 }
 const build = (options) => { const { paths, read: readFile } = fixture(options); return X.buildRuleFilesModel(paths, readFile); };
@@ -77,6 +96,41 @@ test("a file the KO marks as used by no population goes last, below the others, 
   assert.equal(X.RULE_FILES_LABELS.notCounted, "Packaged, but not used for counting");
 });
 
+test("the cover sheet comes first and the code lists after the files that count, before the ones that do not", () => {
+  const model = build({ box: true, status: { Topic: "no, only reporting" } });
+  assert.deepEqual(model.rows.map((row) => row.key), ["coverSheet", "Main", "Steward", "Hospital", "Report", "Helpers", "FHIRHelpers", "codeLists", "Topic"]);
+  assert.deepEqual(model.rows.map((row) => row.kind), ["cover", "library", "library", "library", "library", "library", "library", "codeLists", "library"]);
+  assert.deepEqual(model.rows.map((row) => row.counted), [true, true, true, true, true, true, true, true, false]);
+  const [cover] = model.rows;
+  assert.equal(cover.name, "M.json (Measure)");
+  assert.deepEqual(cover.target, { kind: "citation", citation: { ref: "measure:1-3", short: "measure", file: "src/measure/M.json", from: 1, to: 3 } });
+  const lists = model.rows.find((row) => row.kind === "codeLists");
+  assert.equal(lists.name, "vs/copies");
+  assert.equal(lists.target, null);
+  assert.equal(lists.codeLists, true);
+});
+
+test("code lists are counted from the included terminology's folder; the run line is filled in", () => {
+  const model = build({ box: true });
+  assert.deepEqual([model.numbers.codeListCount, model.numbers.cutShortCount, model.numbers.ruleFileCount], [3, 1, 7]);
+  assert.equal(model.rows.find((row) => row.kind === "codeLists").usesFor, "3 lists; 1 cut short");
+  assert.equal(model.runLine, "A program runs the 7 files on each patient.");
+  assert.equal(X.RULE_FILES_LABELS.dialogKicker, "What's in the box");
+  assert.equal(X.RULE_FILES_LABELS.seeCodeLists, "see the code lists");
+});
+
+test("without a declared included terminology there is no code lists row; without the KO's text, no cover sheet row", () => {
+  const { paths, read: readFile } = fixture({ box: true });
+  const without = (drop) => X.buildRuleFilesModel(paths.filter((path) => path !== drop), readFile);
+  const noConfig = without("src/cli/evaluation-config.json");
+  assert.equal(noConfig.rows.some((row) => row.kind === "codeLists"), false);
+  assert.equal(noConfig.numbers.codeListCount, null);
+  assert.equal(noConfig.rows[0].kind, "cover");
+  const plain = build();
+  assert.equal(plain.rows.some((row) => row.kind !== "library"), false);
+  assert.equal(plain.runLine, null);
+});
+
 test("ties: fewer includers first, then the order library-roles.json lists them", () => {
   // Report and Helpers sit at the same depth; Report is included by 2 libraries here, Helpers by 4.
   const reversed = build({ declared: ["Main", "Steward", "Topic", "Hospital", "Helpers", "FHIRHelpers", "Report"] });
@@ -86,7 +140,7 @@ test("ties: fewer includers first, then the order library-roles.json lists them"
 
 test("numbers are computed and filled in; annotations do not count as references", () => {
   const model = build();
-  assert.deepEqual(model.numbers, { sharedFiles: 6, exclusionCount: 3, translatorConversions: 3 });
+  assert.deepEqual(model.numbers, { sharedFiles: 6, exclusionCount: 3, translatorConversions: 3, codeListCount: null, cutShortCount: null, ruleFileCount: 7 });
   assert.equal(model.intro, "1 file has its own rules. The other 6 are shared.");
   assert.equal(model.removeAnyFile, "Remove one and it won't run; it loads all 6.");
   assert.equal(model.rows[0].usesFor, "the 3 exclusions");

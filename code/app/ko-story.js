@@ -161,7 +161,31 @@ function ruleFiles(measure, paths, read) {
   const named = new Set([measure.library ?? []].flat().filter((url) => typeof url === "string").map((url) => url.split("|")[0]));
   const main = libraries.filter((library) => named.has(library.url)).length;
   if (!main) return null;
-  return { libraries: libraries.length, main, helpers: libraries.length - main };
+  return { libraries: libraries.length, main, helpers: libraries.length - main, codeLists: codeListCount(paths, read) };
+}
+
+// ValueSet files in the included terminology's folder (evaluation-config.json includedTerminology,
+// its path in the file that declares it); null when not declared or empty.
+function codeListCount(paths, read) {
+  const config = paths.includes(CONFIG_FILE) ? parseJson(read(CONFIG_FILE) ?? "") : null;
+  const name = config?.includedTerminology?.terminology;
+  const declaredIn = config?.includedTerminology?.declaredIn;
+  if (typeof name !== "string" || typeof declaredIn !== "string" || !paths.includes(declaredIn)) return null;
+  const folder = parseJson(read(declaredIn) ?? "")?.terminologies?.[name]?.path;
+  if (typeof folder !== "string" || !folder) return null;
+  const prefix = `${folder.replace(/\/$/, "")}/`;
+  const count = paths.filter((path) => path.startsWith(prefix) && path.endsWith(".json") && !path.slice(prefix.length).includes("/"))
+    .filter((path) => parseJson(read(path) ?? "")?.resourceType === "ValueSet").length;
+  return count || null;
+}
+
+// The KO's own sentence on how a run gets the rate (library-roles.json rulesPanel.runLine); null when absent.
+function runLine(paths, read) {
+  for (const path of paths.filter((item) => /(^|\/)library-roles\.json$/.test(item)).sort()) {
+    const line = parseJson(read(path) ?? "")?.rulesPanel?.runLine;
+    if (typeof line === "string" && line && !/\{/.test(line)) return line;
+  }
+  return null;
 }
 
 function exclusionKinds(paths, read) {
@@ -251,6 +275,7 @@ export function buildStoryModel(paths, read) {
     fraction,
     buckets: fraction ? caseBuckets(reports, read) : null,
     rules: ruleFiles(measure, paths, read),
+    runLine: runLine(paths, read),
     exclusionKinds: exclusionKinds(paths, read),
     run: recordedRun(paths, read),
     rationale: rationale(file),
@@ -328,7 +353,8 @@ export function storyText(model) {
     unitLine: wording.unitLine,
     windowLine: wording.windowLine,
     steps,
-    rules: rules && `The rules (${plural(rules.main, "measure file", "measure files")} + ${plural(rules.helpers, "shared helper", "shared helpers")} + code lists) decide where each stay lands.`,
+    rules: rules && `The cover sheet, ${plural(rules.libraries, "rule file", "rule files")} and ${rules.codeLists ? plural(rules.codeLists, "code list", "code lists") : "code lists"} are what the computer uses to sort each stay.`,
+    runLine: model.runLine ?? null,
     answer: fraction && {
       text: [`${wording.answerKey}: ${fraction.met} of ${fraction.needed} = ${wholePercent(fraction.rate)}.`, run?.text].filter(Boolean).join(" "),
       link: run?.link ?? null,

@@ -26,7 +26,7 @@ const csvRow = (id, exp, act) => `"${id}","a, ""quoted"" description","ok","2026
 const CSV_HEADER = "case_id,description,status,period,exp_initial-population,act_initial-population,exp_denominator,act_denominator,exp_denominator-exclusion,act_denominator-exclusion,exp_numerator,act_numerator,match";
 
 // A small measure KO: 4 cases, one of them with 2 stays.
-function fixture({ cutoffRows, vsacRows, known = ["c3"], roles = true, missingCount = false } = {}) {
+function fixture({ cutoffRows, vsacRows, known = ["c3"], roles = true, missingCount = false, codeLists = true } = {}) {
   const counts = { c1: [1, 1, 0, 1], c2: [2, 2, 0, 1], c3: [1, 1, 1, 0], c4: [0, 0, 0, 0] };
   const files = {
     "test/cases/README.txt": "Case # 11 - c1 = NUMERPass one\nCase # 12 - c2 = NUMERPass two stays\nCase # 13 - c3 = DENEXPass\nCase # 14 - c4 = IPFail\n",
@@ -41,14 +41,19 @@ function fixture({ cutoffRows, vsacRows, known = ["c3"], roles = true, missingCo
         ...(vsacRows ? [{ file: "runs/vsac.csv", terminology: "external VSAC release" }] : []),
       ],
     }),
-    "src/cli/known.json": JSON.stringify({ terminologies: { cut: { known_mismatches: known.map((case_id) => ({ case_id })) } } }),
+    "src/cli/known.json": JSON.stringify({ terminologies: { cut: { ...(codeLists ? { path: "vs/cut" } : {}), known_mismatches: known.map((case_id) => ({ case_id })) } } }),
+    // 2 code lists in the included folder; the README and the nested copy are not counted.
+    "vs/cut/a.json": JSON.stringify({ resourceType: "ValueSet", url: "http://example.org/ValueSet/a" }),
+    "vs/cut/b.json": JSON.stringify({ resourceType: "ValueSet", url: "http://example.org/ValueSet/b" }),
+    "vs/cut/README.md": "notes",
+    "vs/cut/old/c.json": JSON.stringify({ resourceType: "ValueSet", url: "http://example.org/ValueSet/c" }),
   };
   for (const [id, value] of Object.entries(counts)) {
     files[`test/cases/${id}/Patient-${id}.json`] = JSON.stringify({ resourceType: "Patient", id });
     files[`test/cases/${id}/MeasureReport-${id}.json`] = report(value, id === "c1" ? "Case one, as CMS wrote it" : null);
   }
   if (missingCount) files["test/cases/c4/MeasureReport-c4.json"] = JSON.stringify({ resourceType: "MeasureReport", group: [{ population: [] }] });
-  if (roles) files["docs/library-roles.json"] = JSON.stringify({ walkthrough: { exclusions: [{ name: "A" }, { name: "B" }, { name: "C" }] } });
+  if (roles) files["docs/library-roles.json"] = JSON.stringify({ walkthrough: { exclusions: [{ name: "A" }, { name: "B" }, { name: "C" }] }, rulesPanel: { runLine: "A program runs the rules on each patient." } });
   if (cutoffRows) files["runs/cut.csv"] = [CSV_HEADER, ...cutoffRows].join("\n");
   if (vsacRows) files["runs/vsac.csv"] = [CSV_HEADER, ...vsacRows].join("\r\n");
   return { paths: Object.keys(files), read: (path) => files[path] };
@@ -138,9 +143,12 @@ test("a case's result reads per stay", () => {
   assert.equal(X.caseResult(item(3, { met: 3 }), "met"), "3 stays, all passed");
 });
 
-test("the rules line counts the measure file and its shared helpers", () => {
-  assert.deepEqual(build().rules, { libraries: 3, main: 1, helpers: 2 });
-  assert.equal(X.storyText(build()).rules, "The rules (1 measure file + 2 shared helpers + code lists) decide where each stay lands.");
+test("the rules line counts the rule files and the included code lists; the run line is the KO's own", () => {
+  assert.deepEqual(build().rules, { libraries: 3, main: 1, helpers: 2, codeLists: 2 });
+  assert.equal(X.storyText(build()).rules, "The cover sheet, 3 rule files and 2 code lists are what the computer uses to sort each stay.");
+  assert.equal(X.storyText(build()).runLine, "A program runs the rules on each patient.");
+  assert.equal(X.storyText(build({ codeLists: false })).rules, "The cover sheet, 3 rule files and code lists are what the computer uses to sort each stay.", "no count when the folder is not declared");
+  assert.equal(X.storyText(build({ roles: false })).runLine, null);
 });
 
 test("a missing count leaves only the test patients step, and hides the answer line, footer and lists", () => {

@@ -2355,7 +2355,7 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
   .storyCaseOpen { justify-self: start; }
 }
 
-/* "7 rule files" panel (ko-rule-files-view.tsx): three short lines, then one row per file; the link drops below on narrow screens. */
+/* "What's in the box" panel (ko-rule-files-view.tsx): three short lines, one row per file, then the run line; the link drops below on narrow screens. */
 .ruleFilesBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 28px 24px; max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .ruleFilesIntro { margin: 0; color: #1d1d1f; font-size: 19px; font-weight: 650; line-height: 1.35; }
 .ruleFilesNote { margin: 0; color: #3a3a3c; font-size: 14px; line-height: 1.45; }
@@ -2369,6 +2369,7 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .ruleFilesPart span { color: #6e6e73; font-weight: 600; }
 .ruleFilesDivider { margin: 18px 0 0 !important; padding-top: 8px; border-top: 1px solid #e5e5ea; color: #6e6e73; font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 .ruleFilesNotCounted { margin-top: 0; border-top: 0; }
+.ruleFilesRun { margin: 14px 0 0; padding: 10px 12px; border-left: 3px solid #8e8e93; background: #f5f5f7; color: #1d1d1f; font-size: 14px; line-height: 1.45; }
 .ruleFilesLink { padding: 2px 0; border: 0; background: none; color: #0058b0; font: inherit; font-size: 13px; text-decoration: underline; white-space: nowrap; cursor: pointer; }
 @media (max-width: 860px) {
   .ruleFilesRow { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }

@@ -2,7 +2,7 @@
 
 // "Start here" story dialog (server edition). Numbers and wording come from ko-story.js, which the
 // standalone edition shares through a synced copy. One row of steps, hospital stays to the rate.
-// 7, 28, 77 and 33 open the list of test patients in that group, over the story; the source link opens
+// The rules line opens "What's in the box"; under it, the KO's run line. 7, 28, 77 and 33 open the list of test patients in that group, over the story; the source link opens
 // the Measure's own rationale. Closing either returns to the story.
 import { useEffect, useMemo, useState } from "react";
 import { buildStoryModel, STORY_LABELS as L, storyList, storyText } from "./ko-story.js";
@@ -59,6 +59,7 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
           : step.note && <small className="storyNote">{step.note}</small>}
       </li>)}</ol>
       {text.rules && <p className="storyLine"><button type="button" className="storyLink" onClick={onOpenRules}>{text.rules}</button></p>}
+      {text.runLine && <p className="storyLine storyRun">{text.runLine}</p>}
       {text.answer && <p className="storyLine">{text.answer.text}{text.answer.link && onOpenRun && <> <button type="button" className="storyLink" onClick={onOpenRun}>{text.answer.link}</button></>}</p>}
       {text.footer && <p className="storyCaution">{text.footer}</p>}
     </div>

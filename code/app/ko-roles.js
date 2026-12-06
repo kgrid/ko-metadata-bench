@@ -32,7 +32,7 @@ export const ROLE_LABELS = Object.freeze({
   noElement: "No matching knowledge element in metadata.json.",
   sourceFile: "Source",
   close: "Close role in the measure",
-  showSources: "Show sources",
+  showSources: "Show file and line numbers",
 });
 
 // The KO's status keys, labelled as written; values are always shown exactly as declared.

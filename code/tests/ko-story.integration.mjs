@@ -48,7 +48,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
 
   test(`${name}: the story reads as planned for CMS108`, () => {
     const model = X.buildStoryModel(paths, readFile);
-    assert.deepEqual(model.rules, { libraries: 7, main: 1, helpers: 6 });
+    assert.deepEqual(model.rules, { libraries: 7, main: 1, helpers: 6, codeLists: 53 });
     assert.equal(model.exclusionKinds, 6);
     assert.equal(X.hasStory(paths, readFile), true);
     const text = X.storyText(model);
@@ -70,7 +70,8 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       { text: "from 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list" }, { text: ", " }, { text: "5 have two stays" },
     ]);
     assert.deepEqual(text.steps[3].beside, { key: "notMet", number: "33", label: "did not pass", name: "33 did not pass", open: "notMet", openLabel: "Open the list" });
-    assert.equal(text.rules, "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.");
+    assert.equal(text.rules, "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.");
+    assert.equal(text.runLine, "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.");
     assert.deepEqual(text.answer, {
       text: "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%.",
       link: "Why one differs",

@@ -143,8 +143,8 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,303 files from `CMS108KOf_0a693cf.zip`
-(made with `git archive --prefix=CMS108KOf/` from KO commit 0a693cf), byte for
+The two editions contain the same 1,303 files from `CMS108KOf_2f4a274.zip`
+(made with `git archive --prefix=CMS108KOf/` from KO commit 2f4a274), byte for
 byte, with no edits; `metadata.json` is the KO's own. Full VSAC value set
 expansions are licensed and are not part of the KO, so they are not in either
 edition; the KO describes them as an external dependency. The KO ships
