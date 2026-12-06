@@ -2,18 +2,19 @@
 // (test/cases/<case id>/<resource>.json). Pure: no DOM, no React. Both
 // editions use this module; the standalone gets a synced copy
 // (scripts/sync-fhir-case-explorer.mjs). Every value shown comes from the
-// files as written: nothing is inferred, converted to another time zone, or
-// summarised into a clinical story.
+// files as written: nothing is inferred or converted to another time zone. The
+// plain summary at the top of a case (caseHeadline, caseFacts) only restates fields
+// of the case's own resources; a code without a name in the file is named from the
+// KO's included code lists, and labelled so ("in code list: …").
 
 export const FHIR_DATA_LABELS = Object.freeze({
   button: "FHIR Data",
   dialogKicker: "FHIR Test Data",
   search: "Search test cases",
   caseList: "Test cases",
-  tabSummary: "Case summary",
+  tabSummary: "Encounters",
   tabResources: "Resources",
   tabDetail: "Resource detail",
-  description: "CMS test description (as written)",
   facts: "Facts read from the files",
   expected: "Expected test result (what CMS says the answer should be; not an input to the measure)",
   expectedNote: "This MeasureReport is kept out of the resource list: the measure is not given it.",
@@ -28,6 +29,17 @@ export const FHIR_DATA_LABELS = Object.freeze({
   legendPopulation: "Population it names",
   legendCases: "Cases",
   legendQuotes: "From the knowledge object",
+  recordsLine: "These are the records the rules read for this patient.",
+  factsTitle: "What the records say",
+  showRecords: "Show the records",
+  showCounts: "Show the answer-key counts",
+  descriptionLine: "CMS test description (as written):",
+});
+
+// How a code without a name in the file is named in the case facts.
+export const CODE_LIST_WORDS = Object.freeze({
+  inCodeList: "in code list:",
+  notInCodeLists: "not in the included code lists",
 });
 
 export const POPULATION_LABELS = Object.freeze([
@@ -163,7 +175,23 @@ export function expectedOutcome(populations) {
   if (![ip, d, dx, n].every((value) => Number.isInteger(value) && value >= 0)) return null;
   if (ip === 0) return d === 0 && dx === 0 && n === 0 ? { stays: 0, met: 0, leftOut: 0, notMet: 0, text: "not in the measure" } : null;
   if (d !== ip || dx + n > d) return null;
-  return { stays: ip, met: n, leftOut: dx, notMet: d - dx - n, text: `${ip} stay${ip === 1 ? "" : "s"}: ${n} met, ${dx} left out, ${d - dx - n} not met` };
+  const notMet = d - dx - n;
+  const parts = [[n, "passed"], [dx, "set aside"], [notMet, "did not pass"]].filter(([count]) => count > 0);
+  const text = ip === 1 ? parts[0][1] : `${ip} stays: ${parts.map(([count, word]) => `${count} ${word}`).join(", ")}`;
+  return { stays: ip, met: n, leftOut: dx, notMet, text };
+}
+
+// The sentence at the top of a case, from the answer key's counts only, in the Story's words:
+// "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass."
+/** @param {CaseListItem} item */
+export function caseHeadline(item) {
+  const outcome = item?.outcome;
+  if (!outcome) return null;
+  const who = `Test patient ${item.number === null || item.number === undefined ? "(no number)" : `#${item.number}`}`;
+  if (outcome.stays === 0) return `${who}: no hospital stay that this measure counts, per CMS's answer key.`;
+  const parts = [[outcome.met, "passed"], [outcome.leftOut, "was set aside"], [outcome.notMet, "did not pass"]].filter(([count]) => count > 0);
+  const said = outcome.stays === 1 ? `it ${parts[0][1]}` : parts.map(([count, word]) => `${count} ${word}`).join(parts.length === 2 ? " and " : ", ").replace(/, ([^,]*)$/, " and $1");
+  return `${who}: ${outcome.stays} hospital stay${outcome.stays === 1 ? "" : "s"}. CMS's answer key says ${said}.`;
 }
 
 // CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.
@@ -206,6 +234,12 @@ export function prefixLegend(cases, notebookText) {
 /** @param {CaseListItem} item */
 export function caseLabel(item) {
   return `${item.number ?? "—"} · ${item.title || "(no title in README.txt)"}`;
+}
+
+// One line per case in the list: "114 · did not pass · NUMERFail INR30".
+/** @param {CaseListItem} item */
+export function caseListLine(item) {
+  return [item.number ?? "—", item.outcome?.text ?? "no answer key", item.title || "(no title in README.txt)"].join(" · ");
 }
 
 /** @template {CaseListItem} T @param {T[]} cases @param {string} query @returns {T[]} */
@@ -345,4 +379,125 @@ export function resourceReferences(loaded, entry) {
 /** @param {LoadedCase} loaded @param {string} key @returns {CaseResource | null} */
 export function findResource(loaded, key) {
   return loaded.resources.find((entry) => resourceKey(entry) === key) ?? null;
+}
+
+// The KO's included code lists (evaluation-config.json includedTerminology, the folder its
+// declaring file names): "system|code" -> the titles of the lists that hold the code.
+/** @param {string[]} paths @param {(path: string) => string | undefined} read @returns {Map<string, string[]>} */
+export function codeListIndex(paths, read) {
+  const index = new Map();
+  const configFile = "src/cli/evaluation-config.json";
+  const config = paths.includes(configFile) ? parseJson(read(configFile)) : null;
+  const name = config?.includedTerminology?.terminology, declaredIn = config?.includedTerminology?.declaredIn;
+  if (typeof name !== "string" || typeof declaredIn !== "string" || !paths.includes(declaredIn)) return index;
+  const folder = parseJson(read(declaredIn))?.terminologies?.[name]?.path;
+  if (typeof folder !== "string" || !folder) return index;
+  const prefix = `${folder.replace(/\/$/, "")}/`;
+  for (const path of paths.filter((item) => item.startsWith(prefix) && item.endsWith(".json") && !item.slice(prefix.length).includes("/"))) {
+    const valueSet = parseJson(read(path));
+    if (valueSet?.resourceType !== "ValueSet") continue;
+    const title = valueSet.title ?? valueSet.name ?? valueSet.url ?? path;
+    const concepts = [...(valueSet.expansion?.contains ?? []), ...(valueSet.compose?.include ?? []).flatMap((include) => (include.concept ?? []).map((concept) => ({ system: include.system, code: concept.code })))];
+    for (const concept of concepts) {
+      if (typeof concept?.code !== "string") continue;
+      const key = `${concept.system ?? ""}|${concept.code}`;
+      if (!index.has(key)) index.set(key, []);
+      if (!index.get(key).includes(title)) index.get(key).push(title);
+    }
+  }
+  return index;
+}
+
+function parseJson(text) {
+  try { return JSON.parse(String(text ?? "")); } catch { return null; }
+}
+
+const datePart = (value) => typeof value === "string" ? value.slice(0, 10) : "";
+// A code's name: the file's own display; otherwise "code (system) · in code list: …" from the KO's lists.
+function codingName(coding, lists) {
+  if (typeof coding?.display === "string" && coding.display) return coding.display;
+  if (typeof coding?.code !== "string") return "";
+  const found = lists.get(`${coding.system ?? ""}|${coding.code}`);
+  const where = found?.length ? `${CODE_LIST_WORDS.inCodeList} ${found.join("; ")}` : CODE_LIST_WORDS.notInCodeLists;
+  return `${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""} · ${where}`;
+}
+const conceptName = (concept, lists) => (concept?.coding ?? []).map((coding) => codingName(coding, lists)).filter(Boolean).join("; ") || (typeof concept?.text === "string" ? concept.text : "");
+const firstConcept = (value) => Array.isArray(value) ? value[0] : value;
+const withDate = (text, date) => [text, datePart(date)].filter(Boolean).join(", ");
+const withReason = (text, reason) => reason ? `${text}; reason: ${reason}` : text;
+
+// Whole years between a birth date and a date, both as written (YYYY-MM-DD).
+export function ageOn(birthDate, date) {
+  const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate ?? ""), b = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+  if (!a || !b) return null;
+  return +b[1] - +a[1] - (+b[2] < +a[2] || (+b[2] === +a[2] && +b[3] < +a[3]) ? 1 : 0);
+}
+
+// The plain facts at the top of a case, one per line, each naming the resources it was read from.
+// A fact is listed only when its fields are in the files; nothing is classed as prevention here.
+/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, sources: string[] }[]} */
+export function caseFacts(loaded, lists = new Map()) {
+  const facts = [];
+  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, sources: entries.filter(Boolean).map(resourceKey) }); };
+  const of = (type) => loaded.resources.filter((entry) => entry.type === type);
+  const patient = of("Patient")[0];
+  const birthDate = typeof patient?.resource.birthDate === "string" ? patient.resource.birthDate : "";
+  const byStart = (entry) => entry.resource.period?.start ?? "";
+  const encounters = of("Encounter").sort((a, b) => byStart(a).localeCompare(byStart(b)));
+  const stays = encounters.filter((entry) => entry.resource.class?.code === "IMP");
+  const ages = stays.map((stay) => ({ stay, start: stay.resource.period?.start, age: ageOn(birthDate, stay.resource.period?.start) })).filter((item) => item.age !== null);
+  const sameAge = ages.every((item) => item.age === ages[0].age);
+  const ageText = sameAge ? `${ages[0]?.age} at admission on ${ages.map((item) => datePart(item.start)).join(" and ")}` : ages.map((item) => `${item.age} at admission on ${datePart(item.start)}`).join("; ");
+  if (ages.length) add("Age at admission", `${ageText} (born ${birthDate})`, patient, ...ages.map((item) => item.stay));
+  for (const stay of stays) {
+    const { start, end } = stay.resource.period ?? {};
+    const days = calendarDaysAsWritten(start, end);
+    if (start) add("Hospital stay in the records", end ? `${datePart(start)} to ${datePart(end)}, ${days} calendar day${days === 1 ? "" : "s"}` : `from ${datePart(start)}`, stay);
+  }
+  for (const visit of encounters.filter((entry) => !stays.includes(entry))) {
+    const kind = visit.resource.class?.display || visit.resource.class?.code || "";
+    add("Other visit", withDate(kind, visit.resource.period?.start), visit);
+  }
+  // "Main diagnosis" only where the records say so: Encounter.diagnosis rank 1, or a Claim diagnosis of type principal.
+  const main = new Set();
+  for (const entry of encounters) for (const diagnosis of entry.resource.diagnosis ?? []) if (diagnosis?.rank === 1 && typeof diagnosis.condition?.reference === "string") main.add(diagnosis.condition.reference);
+  for (const claim of of("Claim")) for (const diagnosis of claim.resource.diagnosis ?? []) {
+    if (!(diagnosis?.type ?? []).some((type) => (type?.coding ?? []).some((coding) => coding?.code === "principal"))) continue;
+    if (typeof diagnosis.diagnosisReference?.reference === "string") main.add(diagnosis.diagnosisReference.reference);
+    else if (diagnosis.diagnosisCodeableConcept) add("Main diagnosis", conceptName(diagnosis.diagnosisCodeableConcept, lists), claim);
+  }
+  for (const condition of of("Condition")) {
+    const r = condition.resource;
+    add(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", withDate(conceptName(r.code, lists), r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate), condition);
+  }
+  for (const procedure of of("Procedure")) {
+    const r = procedure.resource;
+    const label = r.status === "completed" ? "Procedure done" : r.status === "not-done" ? "Procedure not done" : `Procedure (${r.status ?? "no status"})`;
+    add(label, withReason(withDate(conceptName(r.code, lists), r.performedDateTime ?? r.performedPeriod?.start), conceptName(firstConcept(r.statusReason), lists)), procedure);
+  }
+  for (const given of of("MedicationAdministration")) {
+    const r = given.resource;
+    const label = r.status === "completed" ? "Medicine given" : r.status === "not-done" ? "Medicine not given" : `Medicine (${r.status ?? "no status"})`;
+    add(label, withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.effectiveDateTime ?? r.effectivePeriod?.start), conceptName(firstConcept(r.statusReason), lists)), given);
+  }
+  const doNotPerformReason = (r) => conceptName(firstConcept(r.reasonCode), lists) || conceptName((r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept, lists);
+  for (const order of of("MedicationRequest")) {
+    const r = order.resource;
+    add(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.authoredOn), doNotPerformReason(r)), order);
+  }
+  for (const order of of("ServiceRequest")) {
+    const r = order.resource;
+    add(r.doNotPerform ? "Ordered not to be done" : "Ordered", withReason(withDate(conceptName(r.code, lists), r.authoredOn), doNotPerformReason(r)), order);
+  }
+  for (const task of of("Task")) {
+    const r = task.resource;
+    const focus = typeof r.focus?.reference === "string" ? findResource(loaded, r.focus.reference) : null;
+    add(r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), conceptName(r.statusReason, lists)), task, focus);
+  }
+  for (const test of of("Observation")) {
+    const r = test.resource;
+    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${r.valueQuantity.unit ? ` ${r.valueQuantity.unit}` : ""}` : conceptName(r.valueCodeableConcept, lists);
+    add("Test", withDate([conceptName(r.code, lists), value && `result: ${value}`].filter(Boolean).join("; "), r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued), test);
+  }
+  return facts;
 }

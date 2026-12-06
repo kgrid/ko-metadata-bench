@@ -809,18 +809,19 @@ const FhirCaseExplorer = (() => {
 // (test/cases/<case id>/<resource>.json). Pure: no DOM, no React. Both
 // editions use this module; the standalone gets a synced copy
 // (scripts/sync-fhir-case-explorer.mjs). Every value shown comes from the
-// files as written: nothing is inferred, converted to another time zone, or
-// summarised into a clinical story.
+// files as written: nothing is inferred or converted to another time zone. The
+// plain summary at the top of a case (caseHeadline, caseFacts) only restates fields
+// of the case's own resources; a code without a name in the file is named from the
+// KO's included code lists, and labelled so ("in code list: …").
 
 const FHIR_DATA_LABELS = Object.freeze({
   button: "FHIR Data",
   dialogKicker: "FHIR Test Data",
   search: "Search test cases",
   caseList: "Test cases",
-  tabSummary: "Case summary",
+  tabSummary: "Encounters",
   tabResources: "Resources",
   tabDetail: "Resource detail",
-  description: "CMS test description (as written)",
   facts: "Facts read from the files",
   expected: "Expected test result (what CMS says the answer should be; not an input to the measure)",
   expectedNote: "This MeasureReport is kept out of the resource list: the measure is not given it.",
@@ -835,6 +836,17 @@ const FHIR_DATA_LABELS = Object.freeze({
   legendPopulation: "Population it names",
   legendCases: "Cases",
   legendQuotes: "From the knowledge object",
+  recordsLine: "These are the records the rules read for this patient.",
+  factsTitle: "What the records say",
+  showRecords: "Show the records",
+  showCounts: "Show the answer-key counts",
+  descriptionLine: "CMS test description (as written):",
+});
+
+// How a code without a name in the file is named in the case facts.
+const CODE_LIST_WORDS = Object.freeze({
+  inCodeList: "in code list:",
+  notInCodeLists: "not in the included code lists",
 });
 
 const POPULATION_LABELS = Object.freeze([
@@ -970,7 +982,23 @@ function expectedOutcome(populations) {
   if (![ip, d, dx, n].every((value) => Number.isInteger(value) && value >= 0)) return null;
   if (ip === 0) return d === 0 && dx === 0 && n === 0 ? { stays: 0, met: 0, leftOut: 0, notMet: 0, text: "not in the measure" } : null;
   if (d !== ip || dx + n > d) return null;
-  return { stays: ip, met: n, leftOut: dx, notMet: d - dx - n, text: `${ip} stay${ip === 1 ? "" : "s"}: ${n} met, ${dx} left out, ${d - dx - n} not met` };
+  const notMet = d - dx - n;
+  const parts = [[n, "passed"], [dx, "set aside"], [notMet, "did not pass"]].filter(([count]) => count > 0);
+  const text = ip === 1 ? parts[0][1] : `${ip} stays: ${parts.map(([count, word]) => `${count} ${word}`).join(", ")}`;
+  return { stays: ip, met: n, leftOut: dx, notMet, text };
+}
+
+// The sentence at the top of a case, from the answer key's counts only, in the Story's words:
+// "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass."
+/** @param {CaseListItem} item */
+function caseHeadline(item) {
+  const outcome = item?.outcome;
+  if (!outcome) return null;
+  const who = `Test patient ${item.number === null || item.number === undefined ? "(no number)" : `#${item.number}`}`;
+  if (outcome.stays === 0) return `${who}: no hospital stay that this measure counts, per CMS's answer key.`;
+  const parts = [[outcome.met, "passed"], [outcome.leftOut, "was set aside"], [outcome.notMet, "did not pass"]].filter(([count]) => count > 0);
+  const said = outcome.stays === 1 ? `it ${parts[0][1]}` : parts.map(([count, word]) => `${count} ${word}`).join(parts.length === 2 ? " and " : ", ").replace(/, ([^,]*)$/, " and $1");
+  return `${who}: ${outcome.stays} hospital stay${outcome.stays === 1 ? "" : "s"}. CMS's answer key says ${said}.`;
 }
 
 // CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.
@@ -1013,6 +1041,12 @@ function prefixLegend(cases, notebookText) {
 /** @param {CaseListItem} item */
 function caseLabel(item) {
   return `${item.number ?? "—"} · ${item.title || "(no title in README.txt)"}`;
+}
+
+// One line per case in the list: "114 · did not pass · NUMERFail INR30".
+/** @param {CaseListItem} item */
+function caseListLine(item) {
+  return [item.number ?? "—", item.outcome?.text ?? "no answer key", item.title || "(no title in README.txt)"].join(" · ");
 }
 
 /** @template {CaseListItem} T @param {T[]} cases @param {string} query @returns {T[]} */
@@ -1153,7 +1187,128 @@ function resourceReferences(loaded, entry) {
 function findResource(loaded, key) {
   return loaded.resources.find((entry) => resourceKey(entry) === key) ?? null;
 }
-return Object.freeze({ FHIR_DATA_LABELS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, PREFIX_NOTEBOOK, titlePrefix, prefixLegend, caseLabel, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource });
+
+// The KO's included code lists (evaluation-config.json includedTerminology, the folder its
+// declaring file names): "system|code" -> the titles of the lists that hold the code.
+/** @param {string[]} paths @param {(path: string) => string | undefined} read @returns {Map<string, string[]>} */
+function codeListIndex(paths, read) {
+  const index = new Map();
+  const configFile = "src/cli/evaluation-config.json";
+  const config = paths.includes(configFile) ? parseJson(read(configFile)) : null;
+  const name = config?.includedTerminology?.terminology, declaredIn = config?.includedTerminology?.declaredIn;
+  if (typeof name !== "string" || typeof declaredIn !== "string" || !paths.includes(declaredIn)) return index;
+  const folder = parseJson(read(declaredIn))?.terminologies?.[name]?.path;
+  if (typeof folder !== "string" || !folder) return index;
+  const prefix = `${folder.replace(/\/$/, "")}/`;
+  for (const path of paths.filter((item) => item.startsWith(prefix) && item.endsWith(".json") && !item.slice(prefix.length).includes("/"))) {
+    const valueSet = parseJson(read(path));
+    if (valueSet?.resourceType !== "ValueSet") continue;
+    const title = valueSet.title ?? valueSet.name ?? valueSet.url ?? path;
+    const concepts = [...(valueSet.expansion?.contains ?? []), ...(valueSet.compose?.include ?? []).flatMap((include) => (include.concept ?? []).map((concept) => ({ system: include.system, code: concept.code })))];
+    for (const concept of concepts) {
+      if (typeof concept?.code !== "string") continue;
+      const key = `${concept.system ?? ""}|${concept.code}`;
+      if (!index.has(key)) index.set(key, []);
+      if (!index.get(key).includes(title)) index.get(key).push(title);
+    }
+  }
+  return index;
+}
+
+function parseJson(text) {
+  try { return JSON.parse(String(text ?? "")); } catch { return null; }
+}
+
+const datePart = (value) => typeof value === "string" ? value.slice(0, 10) : "";
+// A code's name: the file's own display; otherwise "code (system) · in code list: …" from the KO's lists.
+function codingName(coding, lists) {
+  if (typeof coding?.display === "string" && coding.display) return coding.display;
+  if (typeof coding?.code !== "string") return "";
+  const found = lists.get(`${coding.system ?? ""}|${coding.code}`);
+  const where = found?.length ? `${CODE_LIST_WORDS.inCodeList} ${found.join("; ")}` : CODE_LIST_WORDS.notInCodeLists;
+  return `${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""} · ${where}`;
+}
+const conceptName = (concept, lists) => (concept?.coding ?? []).map((coding) => codingName(coding, lists)).filter(Boolean).join("; ") || (typeof concept?.text === "string" ? concept.text : "");
+const firstConcept = (value) => Array.isArray(value) ? value[0] : value;
+const withDate = (text, date) => [text, datePart(date)].filter(Boolean).join(", ");
+const withReason = (text, reason) => reason ? `${text}; reason: ${reason}` : text;
+
+// Whole years between a birth date and a date, both as written (YYYY-MM-DD).
+function ageOn(birthDate, date) {
+  const a = /^(\d{4})-(\d{2})-(\d{2})/.exec(birthDate ?? ""), b = /^(\d{4})-(\d{2})-(\d{2})/.exec(date ?? "");
+  if (!a || !b) return null;
+  return +b[1] - +a[1] - (+b[2] < +a[2] || (+b[2] === +a[2] && +b[3] < +a[3]) ? 1 : 0);
+}
+
+// The plain facts at the top of a case, one per line, each naming the resources it was read from.
+// A fact is listed only when its fields are in the files; nothing is classed as prevention here.
+/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, sources: string[] }[]} */
+function caseFacts(loaded, lists = new Map()) {
+  const facts = [];
+  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, sources: entries.filter(Boolean).map(resourceKey) }); };
+  const of = (type) => loaded.resources.filter((entry) => entry.type === type);
+  const patient = of("Patient")[0];
+  const birthDate = typeof patient?.resource.birthDate === "string" ? patient.resource.birthDate : "";
+  const byStart = (entry) => entry.resource.period?.start ?? "";
+  const encounters = of("Encounter").sort((a, b) => byStart(a).localeCompare(byStart(b)));
+  const stays = encounters.filter((entry) => entry.resource.class?.code === "IMP");
+  const ages = stays.map((stay) => ({ stay, start: stay.resource.period?.start, age: ageOn(birthDate, stay.resource.period?.start) })).filter((item) => item.age !== null);
+  const sameAge = ages.every((item) => item.age === ages[0].age);
+  const ageText = sameAge ? `${ages[0]?.age} at admission on ${ages.map((item) => datePart(item.start)).join(" and ")}` : ages.map((item) => `${item.age} at admission on ${datePart(item.start)}`).join("; ");
+  if (ages.length) add("Age at admission", `${ageText} (born ${birthDate})`, patient, ...ages.map((item) => item.stay));
+  for (const stay of stays) {
+    const { start, end } = stay.resource.period ?? {};
+    const days = calendarDaysAsWritten(start, end);
+    if (start) add("Hospital stay in the records", end ? `${datePart(start)} to ${datePart(end)}, ${days} calendar day${days === 1 ? "" : "s"}` : `from ${datePart(start)}`, stay);
+  }
+  for (const visit of encounters.filter((entry) => !stays.includes(entry))) {
+    const kind = visit.resource.class?.display || visit.resource.class?.code || "";
+    add("Other visit", withDate(kind, visit.resource.period?.start), visit);
+  }
+  // "Main diagnosis" only where the records say so: Encounter.diagnosis rank 1, or a Claim diagnosis of type principal.
+  const main = new Set();
+  for (const entry of encounters) for (const diagnosis of entry.resource.diagnosis ?? []) if (diagnosis?.rank === 1 && typeof diagnosis.condition?.reference === "string") main.add(diagnosis.condition.reference);
+  for (const claim of of("Claim")) for (const diagnosis of claim.resource.diagnosis ?? []) {
+    if (!(diagnosis?.type ?? []).some((type) => (type?.coding ?? []).some((coding) => coding?.code === "principal"))) continue;
+    if (typeof diagnosis.diagnosisReference?.reference === "string") main.add(diagnosis.diagnosisReference.reference);
+    else if (diagnosis.diagnosisCodeableConcept) add("Main diagnosis", conceptName(diagnosis.diagnosisCodeableConcept, lists), claim);
+  }
+  for (const condition of of("Condition")) {
+    const r = condition.resource;
+    add(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", withDate(conceptName(r.code, lists), r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate), condition);
+  }
+  for (const procedure of of("Procedure")) {
+    const r = procedure.resource;
+    const label = r.status === "completed" ? "Procedure done" : r.status === "not-done" ? "Procedure not done" : `Procedure (${r.status ?? "no status"})`;
+    add(label, withReason(withDate(conceptName(r.code, lists), r.performedDateTime ?? r.performedPeriod?.start), conceptName(firstConcept(r.statusReason), lists)), procedure);
+  }
+  for (const given of of("MedicationAdministration")) {
+    const r = given.resource;
+    const label = r.status === "completed" ? "Medicine given" : r.status === "not-done" ? "Medicine not given" : `Medicine (${r.status ?? "no status"})`;
+    add(label, withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.effectiveDateTime ?? r.effectivePeriod?.start), conceptName(firstConcept(r.statusReason), lists)), given);
+  }
+  const doNotPerformReason = (r) => conceptName(firstConcept(r.reasonCode), lists) || conceptName((r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept, lists);
+  for (const order of of("MedicationRequest")) {
+    const r = order.resource;
+    add(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.authoredOn), doNotPerformReason(r)), order);
+  }
+  for (const order of of("ServiceRequest")) {
+    const r = order.resource;
+    add(r.doNotPerform ? "Ordered not to be done" : "Ordered", withReason(withDate(conceptName(r.code, lists), r.authoredOn), doNotPerformReason(r)), order);
+  }
+  for (const task of of("Task")) {
+    const r = task.resource;
+    const focus = typeof r.focus?.reference === "string" ? findResource(loaded, r.focus.reference) : null;
+    add(r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), conceptName(r.statusReason, lists)), task, focus);
+  }
+  for (const test of of("Observation")) {
+    const r = test.resource;
+    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${r.valueQuantity.unit ? ` ${r.valueQuantity.unit}` : ""}` : conceptName(r.valueCodeableConcept, lists);
+    add("Test", withDate([conceptName(r.code, lists), value && `result: ${value}`].filter(Boolean).join("; "), r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued), test);
+  }
+  return facts;
+}
+return Object.freeze({ FHIR_DATA_LABELS, CODE_LIST_WORDS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, caseHeadline, PREFIX_NOTEBOOK, titlePrefix, prefixLegend, caseLabel, caseListLine, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource, codeListIndex, ageOn, caseFacts });
 })();
 /* FHIR_CASE_EXPLORER_END */
 /* KO_CONFIG_EXPLORER_START */
@@ -1185,6 +1340,9 @@ const CONFIG_LABELS = Object.freeze({
   lookupCode: "Look up a code",
   openCase: "Open this case in FHIR DATA",
   source: "Source",
+  showDetails: "Show details",
+  topOverview: "How our run was set up: which engine, which year, which code lists.",
+  topDependency: "Why the full code lists aren't included, and how to get them.",
 });
 
 /** @typedef {{ file: string, line: number | null }} Source */
@@ -1410,7 +1568,25 @@ const sdeText = (engine) => engine.calculateSDEs === false ? "not computed (calc
 const resultText = (result) => `${result.label}: ${result.matches ?? "—"}/${result.rows ?? "—"}`;
 const caseText = (mismatch) => `Case ${mismatch.case_number} (${String(mismatch.case_id).slice(0, 8)}): ${mismatch.description}`;
 const countText = n;
-return Object.freeze({ CONFIG_FILE, CONFIG_LABELS, lineOf, hasEvaluationConfig, valueSetCatalog, searchValueSets, lookupCode, buildConfigModel, sourceText, periodText, casePeriodText, valueSetCountText, truncatedText, engineText, sdeText, resultText, caseText, countText });
+
+// The one plain sentence at the top of the Value sets tab; the number is counted from the files.
+const terminologyTopText = (included) => {
+  const cut = included.truncated.length;
+  return `The lists of medical codes the rules check against; ${cut === 0 ? "none is" : `${cut} ${cut === 1 ? "is" : "are"}`} cut short.`;
+};
+
+// The short Settings summary: [label, text] rows, each left out when its values are not declared.
+function settingsSummary(model) {
+  const { engine, measurementPeriod: mp, included, results } = model;
+  const rows = [];
+  if (engine.package) rows.push(["Engine", engineText(engine)]);
+  if (mp.casePeriods.length) rows.push(["Year", `each test case's own period: ${mp.casePeriods.map((item) => `${item.start} to ${item.end} (${item.count} of ${mp.caseCount})`).join("; ")}`]);
+  if (included.valueSetCount) rows.push(["Code lists", `${included.valueSetCount} included${/^CMS's\b/.test(included.name) ? ", CMS's copies" : ""}; ${included.truncated.length} cut short`]);
+  const run = results.find((result) => result.terminology === included.terminology && Number.isInteger(result.matches) && Number.isInteger(result.rows));
+  if (run) rows.push(["Result", `${run.matches} of ${run.rows} test cases match CMS's answer key`]);
+  return rows;
+}
+return Object.freeze({ CONFIG_FILE, CONFIG_LABELS, lineOf, hasEvaluationConfig, valueSetCatalog, searchValueSets, lookupCode, buildConfigModel, sourceText, periodText, casePeriodText, valueSetCountText, truncatedText, engineText, sdeText, resultText, caseText, countText, terminologyTopText, settingsSummary });
 })();
 /* KO_CONFIG_EXPLORER_END */
 /* KO_ROLES_START */
@@ -2472,31 +2648,35 @@ function openFhirDataView(objectId,options={}){
   const cases=X.listCases(paths,read,read("test/cases/README.txt")??"");
   const legend=X.prefixLegend(cases,read(X.PREFIX_NOTEBOOK));
   const legendHtml=legend?`<details class="fhir-prefix-legend"><summary>${e(L.legendTitle)}</summary><p>${e(L.legendIntro)}</p><table class="fhir-table"><thead><tr><th>${e(L.legendPrefix)}</th><th>${e(L.legendPopulation)}</th><th>${e(L.legendCases)}</th></tr></thead><tbody>${legend.rows.map(row=>`<tr><td><code>${e(row.prefix)}</code></td><td>${e(row.label)}</td><td>${e(row.cases)}</td></tr>`).join("")}</tbody></table><p class="fhir-note">${e(L.legendCheck)}</p><h4>${e(L.legendQuotes)}</h4>${legend.quotes.map(item=>`<blockquote><p>${e(item.text)}</p><cite>${e(item.cite)}</cite></blockquote>`).join("")}</details>`:"";
-  const state={query:"",caseId:(options.caseId&&cases.some(item=>item.id===options.caseId)?options.caseId:cases[0]?.id)??"",tab:"summary",resourceKey:null,loaded:null};
+  const lists=X.codeListIndex(paths,read);
+  const state={query:"",caseId:(options.caseId&&cases.some(item=>item.id===options.caseId)?options.caseId:cases[0]?.id)??"",tab:"summary",resourceKey:null,loaded:null,recordsOpen:false};
   const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";
   backdrop.innerHTML=`<section class="ko-overview-dialog fhir-data-dialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title"><header><div><span>${e(L.dialogKicker)}</span><h2 id="fhir-data-view-title">${e(objectName(objectId))}</h2></div><button type="button" aria-label="Close FHIR test data">×</button></header><div class="fhir-data-body"><aside class="fhir-case-picker"><input type="search" placeholder="Number, title, ID or description" aria-label="${e(L.search)}"><p class="fhir-case-count" aria-live="polite"></p><nav aria-label="${e(L.caseList)}"><ul></ul></nav>${legendHtml}</aside><main class="fhir-case-main"></main></div></section>`;
   const list=backdrop.querySelector(".fhir-case-picker ul"),count=backdrop.querySelector(".fhir-case-count"),main=backdrop.querySelector(".fhir-case-main");
-  const renderList=()=>{const visible=X.filterCases(cases,state.query);count.textContent=`${visible.length} of ${cases.length} test cases`;list.innerHTML=visible.map(item=>`<li><button type="button" data-fhir-case="${e(item.id)}"${item.id===state.caseId?' class="active" aria-current="true"':""}><strong>${e(X.caseLabel(item))}</strong>${item.outcome?`<span class="fhir-case-outcome">${e(item.outcome.text)}</span>`:""}<small>${e(item.id)}</small></button></li>`).join("")};
+  const renderList=()=>{const visible=X.filterCases(cases,state.query);count.textContent=`${visible.length} of ${cases.length} test cases`;list.innerHTML=visible.map(item=>`<li><button type="button" data-fhir-case="${e(item.id)}" title="${e(item.id)}"${item.id===state.caseId?' class="active" aria-current="true"':""}>${e(X.caseListLine(item))}</button></li>`).join("")};
   const table=(caption,head,rows)=>`<table class="fhir-table"><caption>${e(caption)}</caption><thead><tr>${head.map(cell=>`<th>${e(cell)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
-  const summaryHtml=loaded=>{const summary=X.caseSummary(loaded);return`<section class="fhir-description"><h4>${e(L.description)}</h4><p>${e(loaded.expected?.description||"—")}</p></section><section><h4>${e(L.facts)}</h4><p class="fhir-note">${e(L.datesNote)}</p><dl class="fhir-facts"><div><dt>Patient birth date</dt><dd>${e(dash(summary.birthDate))}</dd></div></dl>${table("Encounters",["Encounter","Type","Class","Status","Start (as written)","End (as written)","Calendar days, start date to end date"],summary.encounters.map(encounter=>`<tr><td><button type="button" class="fhir-link" data-fhir-resource="${e(`Encounter/${encounter.id}`)}">${e(encounter.id.slice(0,8))}</button></td><td>${e(dash(encounter.type))}</td><td>${e(dash(encounter.class))}</td><td>${e(dash(encounter.status))}</td><td>${e(dash(encounter.start))}</td><td>${e(dash(encounter.end))}</td><td>${e(dash(encounter.days))}</td></tr>`))}${table("Resources in this case (the expected MeasureReport is not counted)",["Type","Count"],summary.typeCounts.map(([type,n])=>`<tr><td>${e(type)}</td><td>${e(n)}</td></tr>`))}</section>`};
+  const summaryHtml=loaded=>{const summary=X.caseSummary(loaded);return`<section><h4>${e(L.facts)}</h4><p class="fhir-note">${e(L.datesNote)}</p><dl class="fhir-facts"><div><dt>Patient birth date</dt><dd>${e(dash(summary.birthDate))}</dd></div></dl>${table("Encounters",["Encounter","Type","Class","Status","Start (as written)","End (as written)","Calendar days, start date to end date"],summary.encounters.map(encounter=>`<tr><td><button type="button" class="fhir-link" data-fhir-resource="${e(`Encounter/${encounter.id}`)}">${e(encounter.id.slice(0,8))}</button></td><td>${e(dash(encounter.type))}</td><td>${e(dash(encounter.class))}</td><td>${e(dash(encounter.status))}</td><td>${e(dash(encounter.start))}</td><td>${e(dash(encounter.end))}</td><td>${e(dash(encounter.days))}</td></tr>`))}${table("Resources in this case (the expected MeasureReport is not counted)",["Type","Count"],summary.typeCounts.map(([type,n])=>`<tr><td>${e(type)}</td><td>${e(n)}</td></tr>`))}</section>`};
   const inventoryHtml=loaded=>`<div class="fhir-inventory">${X.resourceInventory(loaded).map(group=>`<section><h4>${e(group.type)} <small>${e(group.entries.length)}</small></h4><ul>${group.entries.map(item=>`<li><button type="button" class="fhir-link" data-fhir-resource="${e(item.key)}"><strong>${e(item.key)}</strong><small>${e(item.headline||item.file)}</small></button></li>`).join("")}</ul></section>`).join("")}</div>`;
-  const detailHtml=(loaded,entry)=>{const fields=X.readableFields(entry.resource),references=X.resourceReferences(loaded,entry);return`<article class="fhir-detail" aria-label="${e(`${entry.type}/${entry.id}`)}"><header><h4>${e(`${entry.type}/${entry.id}`)}</h4><small>${e(entry.file)}</small></header><dl class="fhir-facts">${fields.status?`<div><dt>Status</dt><dd>${e(fields.status)}</dd></div>`:""}${fields.intent?`<div><dt>Intent</dt><dd>${e(fields.intent)}</dd></div>`:""}</dl>${fields.codes.length?table("Codes",["Where","Code system","Code","Display"],fields.codes.map(code=>`<tr><td>${e(code.path)}</td><td title="${e(code.systemUri)}">${e(code.system)}</td><td>${e(code.code)}</td><td>${e(code.display||"—")}</td></tr>`)):""}${fields.dates.length?table("Dates (as written)",["Where","Value"],fields.dates.map(date=>`<tr><td>${e(date.path)}</td><td>${e(date.value)}</td></tr>`)):""}${references.length?table("References",["Where","Points to"],references.map(reference=>`<tr><td>${e(reference.path)}</td><td>${reference.target?`<button type="button" class="fhir-link" data-fhir-resource="${e(reference.target)}">${e(reference.reference)}</button>`:`<span>${e(reference.reference)} <em>(${e(L.unresolved)})</em></span>`}</td></tr>`)):""}<details class="fhir-raw" open><summary>${e(L.rawJson)}</summary><pre><code>${e(entry.text)}</code></pre></details></article>`};
+  const detailHtml=(loaded,entry)=>{const fields=X.readableFields(entry.resource),references=X.resourceReferences(loaded,entry);return`<article class="fhir-detail" aria-label="${e(`${entry.type}/${entry.id}`)}"><header><h4>${e(`${entry.type}/${entry.id}`)}</h4><small>${e(entry.file)}</small></header><dl class="fhir-facts">${fields.status?`<div><dt>Status</dt><dd>${e(fields.status)}</dd></div>`:""}${fields.intent?`<div><dt>Intent</dt><dd>${e(fields.intent)}</dd></div>`:""}</dl>${fields.codes.length?table("Codes",["Where","Code system","Code","Display"],fields.codes.map(code=>`<tr><td>${e(code.path)}</td><td title="${e(code.systemUri)}">${e(code.system)}</td><td>${e(code.code)}</td><td>${e(code.display||"—")}</td></tr>`)):""}${fields.dates.length?table("Dates (as written)",["Where","Value"],fields.dates.map(date=>`<tr><td>${e(date.path)}</td><td>${e(date.value)}</td></tr>`)):""}${references.length?table("References",["Where","Points to"],references.map(reference=>`<tr><td>${e(reference.path)}</td><td>${reference.target?`<button type="button" class="fhir-link" data-fhir-resource="${e(reference.target)}">${e(reference.reference)}</button>`:`<span>${e(reference.reference)} <em>(${e(L.unresolved)})</em></span>`}</td></tr>`)):""}<details class="fhir-raw"><summary>${e(L.rawJson)}</summary><pre><code>${e(entry.text)}</code></pre></details></article>`};
   const renderMain=()=>{const selected=cases.find(item=>item.id===state.caseId);if(!selected){main.innerHTML="<p>No test case selected.</p>";return}
     if(!state.loaded||state.loaded.id!==state.caseId)state.loaded=X.loadCase(paths,read,state.caseId);
     const loaded=state.loaded,entry=state.resourceKey?X.findResource(loaded,state.resourceKey):null,expected=loaded.expected;
     if(state.tab==="detail"&&!entry)state.tab="summary";
     const tabs=[["summary",L.tabSummary],["resources",L.tabResources],["detail",L.tabDetail]];
-    main.innerHTML=`<header class="fhir-case-header"><h3>${e(X.caseLabel(selected))}</h3><code>${e(selected.id)}</code></header>${expected?`<section class="fhir-expected" aria-label="Expected test result"><h4>${e(L.expected)}</h4><dl>${expected.populations.map(population=>`<div><dt>${e(population.label)}</dt><dd>${e(dash(population.count))}</dd></div>`).join("")}</dl>${selected.outcome?`<p class="fhir-outcome"><strong>${e(L.outcome)}:</strong> ${e(selected.outcome.text)}</p>`:""}<p>${e(L.expectedNote)} Measurement period ${e(dash(expected.period.start))} to ${e(dash(expected.period.end))}. File: <code>${e(expected.file)}</code></p></section>`:""}<div class="fhir-tabs" role="tablist" aria-label="Case views">${tabs.map(([id,label])=>`<button type="button" role="tab" data-fhir-tab="${id}" aria-selected="${state.tab===id}"${id==="detail"&&!entry?" disabled":""}>${e(label)}</button>`).join("")}</div><div class="fhir-tab-panel" role="tabpanel">${state.tab==="summary"?summaryHtml(loaded):state.tab==="resources"?inventoryHtml(loaded):detailHtml(loaded,entry)}</div>`;
+    const headline=X.caseHeadline(selected),facts=X.caseFacts(loaded,lists);
+    const factsHtml=facts.length?`<section class="fhir-case-facts" aria-label="${e(L.factsTitle)}"><h4>${e(L.factsTitle)}</h4><ul>${facts.map(fact=>`<li><span class="fhir-fact-label">${e(fact.label)}:</span> ${e(fact.text)} ${fact.sources.map(source=>`<button type="button" class="fhir-source-link" data-fhir-resource="${e(source)}" aria-label="${e(`Open ${source}`)}">${e(`${source.split("/")[0]}/${source.split("/")[1].slice(0,8)}`)}</button>`).join(" ")}</li>`).join("")}</ul></section>`:"";
+    main.innerHTML=`<header class="fhir-case-header"><h3>${e(X.caseLabel(selected))}</h3><code>${e(selected.id)}</code></header><section class="fhir-case-top" aria-label="This test patient">${headline?`<p class="fhir-headline">${e(headline)}</p>`:""}${expected?.description?`<p class="fhir-description-line"><span>${e(L.descriptionLine)}</span> ${e(expected.description)}</p>`:""}<p class="fhir-records-line">${e(L.recordsLine)}</p></section>${factsHtml}${expected?`<details class="fhir-expected"><summary>${e(L.showCounts)}</summary><section aria-label="Expected test result"><h4>${e(L.expected)}</h4><dl>${expected.populations.map(population=>`<div><dt>${e(population.label)}</dt><dd>${e(dash(population.count))}</dd></div>`).join("")}</dl>${selected.outcome?`<p class="fhir-outcome"><strong>${e(L.outcome)}:</strong> ${e(selected.outcome.text)}</p>`:""}<p>${e(L.expectedNote)} Measurement period ${e(dash(expected.period.start))} to ${e(dash(expected.period.end))}. File: <code>${e(expected.file)}</code></p></section></details>`:""}<details class="fhir-records"${state.recordsOpen?" open":""}><summary>${e(L.showRecords)} (${e(loaded.resources.length)})</summary><div class="fhir-tabs" role="tablist" aria-label="Case views">${tabs.map(([id,label])=>`<button type="button" role="tab" data-fhir-tab="${id}" aria-selected="${state.tab===id}"${id==="detail"&&!entry?" disabled":""}>${e(label)}</button>`).join("")}</div><div class="fhir-tab-panel" role="tabpanel">${state.tab==="summary"?summaryHtml(loaded):state.tab==="resources"?inventoryHtml(loaded):detailHtml(loaded,entry)}</div></details>`;
     main.scrollTop=0};
   const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};
   backdrop.querySelector("header button").addEventListener("click",close);
   backdrop.querySelector(".fhir-case-picker input").addEventListener("input",event=>{state.query=event.target.value;renderList()});
   backdrop.addEventListener("click",event=>{const caseButton=event.target.closest("[data-fhir-case]"),tabButton=event.target.closest("[data-fhir-tab]"),resourceButton=event.target.closest("[data-fhir-resource]");
-    if(caseButton){state.caseId=caseButton.dataset.fhirCase;state.tab="summary";state.resourceKey=null;renderList();renderMain()}
+    if(caseButton){state.caseId=caseButton.dataset.fhirCase;state.tab="summary";state.resourceKey=null;state.recordsOpen=false;renderList();renderMain()}
     else if(tabButton&&!tabButton.disabled){state.tab=tabButton.dataset.fhirTab;renderMain()}
-    else if(resourceButton){state.resourceKey=resourceButton.dataset.fhirResource;state.tab="detail";renderMain()}});
+    else if(resourceButton){state.resourceKey=resourceButton.dataset.fhirResource;state.tab="detail";state.recordsOpen=true;renderMain()}});
+  backdrop.addEventListener("toggle",event=>{if(event.target.matches?.(".fhir-records"))state.recordsOpen=event.target.open},true);
   document.addEventListener("keydown",escape);renderList();renderMain();document.body.append(backdrop);backdrop.querySelector("header button").focus()}
-document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary.has-fhir-data,.ko-object-shade>summary.has-config{display:flex;flex-wrap:wrap;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-fhir-data::before,.ko-object-shade>summary.has-config::before{flex:0 0 12px}.ko-object-shade>summary.has-fhir-data strong,.ko-object-shade>summary.has-config strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic,.ko-object-shade>summary.has-config .ko-shade-graphic{width:auto;min-width:44px}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic:first-of-type,.ko-object-shade>summary.has-config .ko-shade-graphic:first-of-type{margin-left:auto}.fhir-data-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.fhir-case-picker{min-height:0;display:flex;flex-direction:column;gap:6px;padding:12px;border-right:1px solid #d2d2d7;background:#fafafa}.fhir-case-picker input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.fhir-case-count{margin:0;color:#6e6e73;font-size:11px}.fhir-case-picker nav{flex:1;min-height:0;overflow:auto}.fhir-case-picker ul{margin:0;padding:0;list-style:none}.fhir-case-picker li button{width:100%;display:flex;flex-direction:column;gap:2px;padding:7px 8px;border:0;border-radius:7px;background:transparent;color:#1d1d1f;font:inherit;text-align:left;cursor:pointer}.fhir-case-picker li button strong{font-size:12px;font-weight:600}.fhir-case-picker li button small{color:#8e8e93;font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.fhir-case-picker li button:hover{background:#ececf0}.fhir-case-picker li button.active{background:#1d1d1f;color:#fff}.fhir-case-picker li button.active small{color:#d2d2d7}.fhir-case-main{min-height:0;overflow:auto;padding:16px 22px 28px}.fhir-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.fhir-case-header h3{margin:0;font-size:18px;font-weight:650}.fhir-case-header code{color:#6e6e73;font-size:11px}.fhir-expected{margin:12px 0;padding:10px 14px;border:1px dashed #8e8e93;border-radius:10px;background:#fff8e6}.fhir-expected h4{margin:0 0 8px;font-size:12px;font-weight:650}.fhir-expected dl{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}.fhir-expected dl div{display:flex;gap:6px;align-items:baseline}.fhir-expected dt{color:#6e6e73;font-size:12px}.fhir-expected dd{margin:0;font-size:16px;font-weight:700}.fhir-expected p{margin:8px 0 0;color:#6e6e73;font-size:11px}.fhir-expected p.fhir-outcome{color:#1d1d1f;font-size:13px}.fhir-case-picker li button .fhir-case-outcome{color:#3a3a3c;font-size:11px}.fhir-case-picker li button.active .fhir-case-outcome{color:#fff}.fhir-prefix-legend{flex:0 1 auto;max-height:45%;overflow:auto;border-top:1px solid #d2d2d7;padding-top:6px;font-size:11px;color:#3a3a3c}.fhir-prefix-legend summary{cursor:pointer;font-size:12px;font-weight:650;color:#1d1d1f}.fhir-prefix-legend p{margin:6px 0;line-height:1.4}.fhir-prefix-legend .fhir-table{font-size:11px}.fhir-prefix-legend h4{margin:8px 0 4px;font-size:11px;font-weight:650}.fhir-prefix-legend blockquote{margin:4px 0 8px;padding-left:8px;border-left:2px solid #c7c7cc}.fhir-prefix-legend blockquote p{margin:0 0 2px}.fhir-prefix-legend cite{color:#6e6e73;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;word-break:break-all}.fhir-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #d2d2d7}.fhir-tabs button{padding:7px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.fhir-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.fhir-tabs button:disabled{color:#aeaeb2;cursor:not-allowed}.fhir-tab-panel h4{margin:14px 0 6px;font-size:13px;font-weight:650}.fhir-description p{margin:0;padding:8px 12px;border-left:3px solid #8e8e93;background:#fff;white-space:pre-wrap}.fhir-note{margin:0 0 8px;color:#6e6e73;font-size:11px}.fhir-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 10px}.fhir-facts div{display:contents}.fhir-facts dt{color:#6e6e73;font-size:12px}.fhir-facts dd{margin:0;font-size:12px}.fhir-table{width:100%;margin:6px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.fhir-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.fhir-table th,.fhir-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.fhir-table th{background:#f2f2f7;font-weight:600}.fhir-link{padding:0;border:0;background:none;color:#0057b8;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.fhir-inventory section h4 small{color:#8e8e93;font-weight:500}.fhir-inventory ul{margin:0;padding:0;list-style:none}.fhir-inventory li .fhir-link{display:flex;flex-direction:column;gap:1px;padding:4px 0;text-decoration:none}.fhir-inventory li .fhir-link strong{font-size:12px;text-decoration:underline;overflow-wrap:anywhere}.fhir-inventory li .fhir-link small{color:#3a3a3c;font-size:11px}.fhir-detail header h4{margin:0;overflow-wrap:anywhere}.fhir-detail header small{color:#6e6e73;font-size:11px}.fhir-raw summary{cursor:pointer;font-size:12px;font-weight:650}.fhir-raw pre{max-height:420px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:8px;background:#1d1d1f;color:#f5f5f7;font-size:11px}@media(max-width:780px){.fhir-data-body{grid-template-columns:1fr;grid-template-rows:minmax(180px,38%) minmax(0,1fr)}.fhir-case-picker{border-right:0;border-bottom:1px solid #d2d2d7}}</style>`);
+document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary.has-fhir-data,.ko-object-shade>summary.has-config{display:flex;flex-wrap:wrap;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-fhir-data::before,.ko-object-shade>summary.has-config::before{flex:0 0 12px}.ko-object-shade>summary.has-fhir-data strong,.ko-object-shade>summary.has-config strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic,.ko-object-shade>summary.has-config .ko-shade-graphic{width:auto;min-width:44px}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic:first-of-type,.ko-object-shade>summary.has-config .ko-shade-graphic:first-of-type{margin-left:auto}.fhir-data-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.fhir-case-picker{min-height:0;display:flex;flex-direction:column;gap:6px;padding:12px;border-right:1px solid #d2d2d7;background:#fafafa}.fhir-case-picker input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.fhir-case-count{margin:0;color:#6e6e73;font-size:11px}.fhir-case-picker nav{flex:1;min-height:0;overflow:auto}.fhir-case-picker ul{margin:0;padding:0;list-style:none}.fhir-case-picker li button{width:100%;display:flex;flex-direction:column;gap:2px;padding:7px 8px;border:0;border-radius:7px;background:transparent;color:#1d1d1f;font:inherit;text-align:left;cursor:pointer}.fhir-case-picker li button strong{font-size:12px;font-weight:600}.fhir-case-picker li button small{color:#8e8e93;font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.fhir-case-picker li button:hover{background:#ececf0}.fhir-case-picker li button.active{background:#1d1d1f;color:#fff}.fhir-case-picker li button.active small{color:#d2d2d7}.fhir-case-main{min-height:0;overflow:auto;padding:16px 22px 28px}.fhir-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.fhir-case-header h3{margin:0;font-size:18px;font-weight:650}.fhir-case-header code{color:#6e6e73;font-size:11px}.fhir-expected{margin:12px 0;padding:10px 14px;border:1px dashed #8e8e93;border-radius:10px;background:#fff8e6}.fhir-expected h4{margin:0 0 8px;font-size:12px;font-weight:650}.fhir-expected dl{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}.fhir-expected dl div{display:flex;gap:6px;align-items:baseline}.fhir-expected dt{color:#6e6e73;font-size:12px}.fhir-expected dd{margin:0;font-size:16px;font-weight:700}.fhir-expected p{margin:8px 0 0;color:#6e6e73;font-size:11px}.fhir-expected p.fhir-outcome{color:#1d1d1f;font-size:13px}.fhir-case-picker li button .fhir-case-outcome{color:#3a3a3c;font-size:11px}.fhir-case-picker li button.active .fhir-case-outcome{color:#fff}.fhir-case-picker li button{font-size:12px;line-height:1.35}.fhir-case-top{margin:10px 0 4px}.fhir-case-top p{margin:0 0 6px}.fhir-case-top .fhir-headline{color:#1d1d1f;font-size:18px;font-weight:650;line-height:1.35}.fhir-description-line{color:#1d1d1f;font-size:13px;line-height:1.45;white-space:pre-wrap}.fhir-description-line span{color:#6e6e73;font-weight:600}.fhir-case-top .fhir-records-line{color:#6e6e73;font-size:13px}.fhir-case-facts h4{margin:12px 0 6px;font-size:13px;font-weight:650}.fhir-case-facts ul{margin:0;padding:0;list-style:none}.fhir-case-facts li{padding:4px 0;border-bottom:1px solid #f0f0f3;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.fhir-fact-label{color:#6e6e73;font-weight:600}.fhir-source-link{margin-left:4px;padding:0;border:0;background:none;color:#8e8e93;font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;text-decoration:underline;cursor:pointer}.fhir-expected>summary,.fhir-records>summary{cursor:pointer;font-size:13px;font-weight:650;color:#1d1d1f}.fhir-expected>section{margin-top:8px}.fhir-records{margin:12px 0;padding:10px 14px;border:1px solid #d2d2d7;border-radius:10px;background:#fff}.fhir-prefix-legend{flex:0 1 auto;max-height:45%;overflow:auto;border-top:1px solid #d2d2d7;padding-top:6px;font-size:11px;color:#3a3a3c}.fhir-prefix-legend summary{cursor:pointer;font-size:12px;font-weight:650;color:#1d1d1f}.fhir-prefix-legend p{margin:6px 0;line-height:1.4}.fhir-prefix-legend .fhir-table{font-size:11px}.fhir-prefix-legend h4{margin:8px 0 4px;font-size:11px;font-weight:650}.fhir-prefix-legend blockquote{margin:4px 0 8px;padding-left:8px;border-left:2px solid #c7c7cc}.fhir-prefix-legend blockquote p{margin:0 0 2px}.fhir-prefix-legend cite{color:#6e6e73;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;word-break:break-all}.fhir-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #d2d2d7}.fhir-tabs button{padding:7px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.fhir-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.fhir-tabs button:disabled{color:#aeaeb2;cursor:not-allowed}.fhir-tab-panel h4{margin:14px 0 6px;font-size:13px;font-weight:650}.fhir-description p{margin:0;padding:8px 12px;border-left:3px solid #8e8e93;background:#fff;white-space:pre-wrap}.fhir-note{margin:0 0 8px;color:#6e6e73;font-size:11px}.fhir-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 10px}.fhir-facts div{display:contents}.fhir-facts dt{color:#6e6e73;font-size:12px}.fhir-facts dd{margin:0;font-size:12px}.fhir-table{width:100%;margin:6px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.fhir-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.fhir-table th,.fhir-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.fhir-table th{background:#f2f2f7;font-weight:600}.fhir-link{padding:0;border:0;background:none;color:#0057b8;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.fhir-inventory section h4 small{color:#8e8e93;font-weight:500}.fhir-inventory ul{margin:0;padding:0;list-style:none}.fhir-inventory li .fhir-link{display:flex;flex-direction:column;gap:1px;padding:4px 0;text-decoration:none}.fhir-inventory li .fhir-link strong{font-size:12px;text-decoration:underline;overflow-wrap:anywhere}.fhir-inventory li .fhir-link small{color:#3a3a3c;font-size:11px}.fhir-detail header h4{margin:0;overflow-wrap:anywhere}.fhir-detail header small{color:#6e6e73;font-size:11px}.fhir-raw summary{cursor:pointer;font-size:12px;font-weight:650}.fhir-raw pre{max-height:420px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:8px;background:#1d1d1f;color:#f5f5f7;font-size:11px}@media(max-width:780px){.fhir-data-body{grid-template-columns:1fr;grid-template-rows:minmax(180px,38%) minmax(0,1fr)}.fhir-case-picker{border-right:0;border-bottom:1px solid #d2d2d7}}</style>`);
 /* FHIR_DATA_VIEW_END */
 /* KO_CONFIG_VIEW_START: read-only evaluation-configuration panel (standalone edition). Logic and wording come from KoConfigExplorer (synced from app/ko-config-explorer.js); every value is escaped. No control selects, uploads, imports or compares full VSAC expansions. */
 function hasConfigPanelStandalone(objectId){const cache=hasConfigPanelStandalone.cache||(hasConfigPanelStandalone.cache=new Map());if(!cache.has(objectId))cache.set(objectId,KoConfigExplorer.hasEvaluationConfig(filesForObject(objectId),path=>overrides[key(objectId,path)]));return cache.get(objectId)===true}
@@ -2511,17 +2691,18 @@ function openKoConfigView(objectId,options={}){
   const caseButtons=()=>knownLimitation.mismatches.map(mismatch=>`<button type="button" class="cfg-action" data-cfg-case="${e(mismatch.case_id)}">${e(L.openCase)}: ${e(X.caseText(mismatch))}</button>`).join("");
   const truncatedList=()=>`<ul>${included.truncated.map(item=>`<li>${e(X.truncatedText(item))} ${src(item.totalSource)}</li>`).join("")}</ul>`;
   const notDeclared=value=>value?e(value):"not declared";
-  const overview=()=>`<section aria-label="${e(L.period)}"><h3>1. ${e(L.period)}</h3><dl>${row("Rule",`${notDeclared(mp.rule)} ${src(mp.ruleSource)}`)}${mp.casePeriods.map(item=>row("Test cases",`${e(X.casePeriodText(model,item))} ${src(mp.casePeriodsSource)}`)).join("")}${row("Fallback",`${e(X.periodText(mp.fallback))}. ${e(mp.fallbackNote)} ${src(mp.fallbackSource)}`)}${row("Measure effective period",`${e(X.periodText(mp.effective))} ${src(mp.effectiveSource)}`)}</dl></section>`
+  const details=html=>`<details class="cfg-details"><summary>${e(L.showDetails)}</summary>${html}</details>`;
+  const overview=()=>`<p class="cfg-top">${e(L.topOverview)}</p><dl class="cfg-summary">${X.settingsSummary(model).map(([label,text])=>row(label,e(text))).join("")}</dl>`+details(`<section aria-label="${e(L.period)}"><h3>1. ${e(L.period)}</h3><dl>${row("Rule",`${notDeclared(mp.rule)} ${src(mp.ruleSource)}`)}${mp.casePeriods.map(item=>row("Test cases",`${e(X.casePeriodText(model,item))} ${src(mp.casePeriodsSource)}`)).join("")}${row("Fallback",`${e(X.periodText(mp.fallback))}. ${e(mp.fallbackNote)} ${src(mp.fallbackSource)}`)}${row("Measure effective period",`${e(X.periodText(mp.effective))} ${src(mp.effectiveSource)}`)}</dl></section>`
     +`<section aria-label="${e(L.included)}"><h3>2. ${e(L.included)}</h3><dl>${row("Folder",`<code>${e(included.folder)}/</code> — ${e(included.name)} ${src(included.nameSource)}`)}${row("Source and commit",`${notDeclared(included.sourceUrl)}${included.commit?` (commit <code>${e(included.commit)}</code>)`:""} ${src(included.sourceUrlSource)}`)}${row("Value sets",e(X.valueSetCountText(included)))}${row("Truncated (declared total larger than the codes listed)",`${truncatedList()}${included.totalNotDeclared>0?`<p>${e(included.totalNotDeclared)} value sets do not declare a total.</p>`:""}`)}</dl></section>`
     +`<section aria-label="${e(L.notDistributed)}"><h3>3. ${e(L.notDistributed)}</h3><h4>${e(L.notDistributedHeading)}</h4><p class="cfg-notice">${e(notDistributed.notice)} <small>(${e(notDistributed.noticeOrigin)})</small> ${src(notDistributed.noticeSource)}</p>${dependency?`<dl>${row("Declared dependency",`${e(dependency.title)} ${src(dependency.source)}`)}${row("Release",notDeclared(dependency.version))}${row("File",notDeclared(dependency.name))}${row("Access route",notDeclared(dependency.access.description))}${row("License",notDeclared(dependency.license.description))}${row("Declaration (as written)",e(dependency.description))}</dl>`:`<p>No dependency is declared for ${e(included.folder)}.</p>`}</section>`
     +`<section aria-label="${e(L.limitation)}"><h3>4. ${e(L.limitation)}</h3>${knownLimitation.expected?`<p>Expected with the included copies: ${e(knownLimitation.expected.match)} of ${e(knownLimitation.expected.cases)} test cases match. ${src(knownLimitation.expectedSource)}</p>`:""}<ul>${knownLimitation.mismatches.map(mismatch=>`<li>${e(X.caseText(mismatch))}. ${e(mismatch.reason)} ${src(mismatch.source)}</li>`).join("")}</ul>${caseButtons()}</section>`
     +`<section aria-label="${e(L.engine)}"><h3>5. ${e(L.engine)}</h3><dl>${row("Engine",`${e(X.engineText(engine))} ${src(engine.versionSource)}; locked at ${e(engine.lockedVersion||"—")} ${src(engine.lockedSource)}`)}${row("Call",notDeclared(engine.call))}${row("Report type",`${notDeclared(engine.reportType)} ${src(engine.calculationSource)}`)}${row("Supplemental data",e(X.sdeText(engine)))}${row("Note",e(engine.calculationNote))}</dl>${table("Knowledge versions",["Resource","Version","Canonical URL",L.source],[`<tr><td>Measure</td><td>${e(knowledge.measure.version)}</td><td>${e(knowledge.measure.url)}</td><td><code>${e(X.sourceText(knowledge.measure.source))}</code></td></tr>`,...knowledge.libraries.map(library=>`<tr><td>Library ${e(library.name)}</td><td>${e(library.version)}</td><td>${e(library.url)}</td><td><code>${e(X.sourceText(library.source))}</code></td></tr>`)])}</section>`
-    +`<section aria-label="${e(L.results)}"><h3>6. ${e(L.results)}</h3>${runnerAvailable?"":`<p><strong>${e(L.notRunInBench)}</strong></p>`}<ul>${results.map(result=>`<li class="cfg-result">${e(X.resultText(result))} <small>(${e(result.reproducible)})</small> ${src(result.source)}</li>`).join("")}</ul></section>`;
+    +`<section aria-label="${e(L.results)}"><h3>6. ${e(L.results)}</h3>${runnerAvailable?"":`<p><strong>${e(L.notRunInBench)}</strong></p>`}<ul>${results.map(result=>`<li class="cfg-result">${e(X.resultText(result))} <small>(${e(result.reproducible)})</small> ${src(result.source)}</li>`).join("")}</ul></section>`);
   const terminologyRows=()=>X.searchValueSets(model.catalog,state.query).map(item=>`<tr${item.status==="truncated"?' class="cfg-truncated"':""}><td>${e(item.title)}</td><td>${e(item.version)}</td><td>${e(X.countText(item.listed))}</td><td>${e(X.countText(item.total))}</td><td>${e(item.status)}</td><td><code>${e(item.url)}</code><br><small>${e(item.file)}</small></td></tr>`);
   const lookupHtml=()=>{const lookup=state.lookup;if(!lookup)return"";return`<p><strong>${e(lookup.summary)}</strong></p>${lookup.found.length?`<ul>${lookup.found.map(item=>`<li>${e(item.title)} <code>${e(item.url)}</code></li>`).join("")}</ul>`:""}${lookup.truncatedMisses.length?`<ul class="cfg-caveats">${lookup.truncatedMisses.map(item=>`<li>${e(item.text)}</li>`).join("")}</ul>`:""}`};
-  const terminology=()=>`<section aria-label="${e(L.tabTerminology)}"><h3>${e(L.tabTerminology)}</h3><p>${e(X.valueSetCountText(included))}. Truncation is detected from each file: a copy is truncated only when its declared expansion.total is larger than the codes it lists.</p><form class="cfg-lookup"><input type="text" value="${e(state.code)}" placeholder="For example 0F150D3" aria-label="${e(L.lookupCode)}"><button type="submit">Look up</button></form><div aria-live="polite" class="cfg-lookup-result">${lookupHtml()}</div><input type="search" value="${e(state.query)}" placeholder="Name or URL" aria-label="${e(L.searchValueSets)}"><p class="cfg-count"></p><div class="cfg-vs-table"></div></section>`;
+  const terminology=()=>`<section aria-label="${e(L.tabTerminology)}"><h3>${e(L.tabTerminology)}</h3><p class="cfg-top">${e(X.terminologyTopText(included))}</p><form class="cfg-lookup"><input type="text" value="${e(state.code)}" placeholder="For example 0F150D3" aria-label="${e(L.lookupCode)}"><button type="submit">Look up</button></form><div aria-live="polite" class="cfg-lookup-result">${lookupHtml()}</div>${details(`<p>${e(X.valueSetCountText(included))}. Truncation is detected from each file: a copy is truncated only when its declared expansion.total is larger than the codes it lists.</p><input type="search" value="${e(state.query)}" placeholder="Name or URL" aria-label="${e(L.searchValueSets)}"><p class="cfg-count"></p><div class="cfg-vs-table"></div>`)}</section>`;
   const limitation=()=>`<section aria-label="${e(L.tabLimitation)}"><h3>${e(L.tabLimitation)}</h3>${knownLimitation.mismatches.map(mismatch=>`<article><h4>${e(X.caseText(mismatch))}</h4><p>${e(mismatch.reason)} ${src(mismatch.source)}</p>${table("Population counts",["Population","Expected (CMS)","Computed with the included copies (declared)"],Object.keys(mismatch.expected_counts||{}).map(code=>`<tr><td>${e(code)}</td><td>${e(String(mismatch.expected_counts[code]))}</td><td>${e(String(mismatch.actual_counts?.[code]??"—"))}</td></tr>`))}</article>`).join("")}<h4>Truncated value sets in the included copies</h4>${truncatedList()}<p class="cfg-notice">${e(notDistributed.notice)}</p>${caseButtons()}</section>`;
-  const dependencyView=()=>`<section aria-label="${e(L.tabDependency)}"><h3>${e(L.tabDependency)}</h3><h4>${e(L.notDistributedHeading)}</h4>${dependency?`<dl>${row("Declared in",`<code>${e(X.sourceText(dependency.source))}</code> (knowledge element ${e(dependency.element)})`)}${row("Address",e(dependency.id))}${row("Title",e(dependency.title))}${row("File",e(dependency.name))}${row("Release",e(dependency.version))}${row("Access route",`${e(dependency.access.description)}<ul>${dependency.access.sources.map(item=>`<li>${e(item)}</li>`).join("")}</ul>`)}${row("License",`${e(dependency.license.description)}<ul>${dependency.license.sources.map(item=>`<li>${e(item)}</li>`).join("")}</ul>`)}${row("Declaration (as written)",e(dependency.description))}</dl>${table("Files and checksums (none of these files is in this package)",["File","What it is","sha256"],dependency.parts.map(part=>`<tr><td>${e(part.name)}</td><td>${e(part.description)}</td><td><code>${e(part.sha256)}</code></td></tr>`))}`:`<p>No dependency is declared for ${e(included.folder)}.</p>`}<p class="cfg-notice">${e(notDistributed.notice)}</p></section>`;
+  const dependencyView=()=>`<section aria-label="${e(L.tabDependency)}"><h3>${e(L.tabDependency)}</h3><p class="cfg-top">${e(L.topDependency)}</p><h4>${e(L.notDistributedHeading)}</h4><p class="cfg-notice">${e(notDistributed.notice)}</p>${dependency?`<dl>${row("File",e(dependency.name))}${row("Release",e(dependency.version))}${row("Access route",e(dependency.access.description))}${row("License",e(dependency.license.description))}</dl>${details(`<dl>${row("Declared in",`<code>${e(X.sourceText(dependency.source))}</code> (knowledge element ${e(dependency.element)})`)}${row("Address",e(dependency.id))}${row("Title",e(dependency.title))}${row("Access route, sources",`<ul>${dependency.access.sources.map(item=>`<li>${e(item)}</li>`).join("")}</ul>`)}${row("License, sources",`<ul>${dependency.license.sources.map(item=>`<li>${e(item)}</li>`).join("")}</ul>`)}${row("Declaration (as written)",e(dependency.description))}</dl>${table("Files and checksums (none of these files is in this package)",["File","What it is","sha256"],dependency.parts.map(part=>`<tr><td>${e(part.name)}</td><td>${e(part.description)}</td><td><code>${e(part.sha256)}</code></td></tr>`))}`)}`:`<p>No dependency is declared for ${e(included.folder)}.</p>`}</section>`;
   const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";
   const tabs=[["overview",L.tabOverview],["terminology",L.tabTerminology],["limitation",L.tabLimitation],["dependency",L.tabDependency]];
   backdrop.innerHTML=`<section class="ko-overview-dialog cfg-dialog" role="dialog" aria-modal="true" aria-labelledby="ko-config-view-title"><header><div><span>${e(L.dialogKicker)}</span><h2 id="ko-config-view-title">${e(objectName(objectId))}</h2></div><button type="button" aria-label="Close evaluation configuration">×</button></header><div class="cfg-tabs" role="tablist" aria-label="Configuration views"></div><div class="cfg-body" role="tabpanel"></div></section>`;
@@ -2536,7 +2717,7 @@ function openKoConfigView(objectId,options={}){
   backdrop.addEventListener("input",event=>{if(event.target.matches('input[type="search"]')){state.query=event.target.value;renderValueSets()}else if(event.target.matches(".cfg-lookup input")){state.code=event.target.value}});
   backdrop.addEventListener("submit",event=>{if(!event.target.matches(".cfg-lookup"))return;event.preventDefault();state.code=event.target.querySelector("input").value;state.lookup=X.lookupCode(model.catalog,state.code);body.querySelector(".cfg-lookup-result").innerHTML=lookupHtml()});
   document.addEventListener("keydown",escape);render();document.body.append(backdrop);backdrop.querySelector("header button").focus()}
-document.head.insertAdjacentHTML("beforeend",`<style>.cfg-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 22px 0;border-bottom:1px solid #d2d2d7;background:#fafafa}.cfg-tabs button{padding:8px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.cfg-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.cfg-body{flex:1;min-height:0;overflow:auto;padding:14px 28px 32px}.cfg-body section{max-width:1100px;margin:0 0 22px}.cfg-body h3{margin:0 0 8px;font-size:16px;font-weight:650}.cfg-body h4{margin:10px 0 6px;font-size:13px;font-weight:650}.cfg-body dl{display:grid;grid-template-columns:minmax(150px,max-content) 1fr;gap:6px 16px;margin:0}.cfg-body dl>div{display:contents}.cfg-body dt{color:#6e6e73;font-size:12px}.cfg-body dd{margin:0;font-size:13px;overflow-wrap:break-word}.cfg-body ul{margin:4px 0;padding-left:18px;font-size:13px}.cfg-body p{margin:6px 0;font-size:13px}.cfg-source{color:#8e8e93;font-size:10px;white-space:nowrap}.cfg-source code{font-size:10px}.cfg-notice{margin:6px 0 10px;padding:8px 12px;border-left:3px solid #b84f2c;background:#fff8f2;font-size:13px}.cfg-action{margin:6px 8px 0 0;padding:6px 12px;border:1px solid #8e8e93;border-radius:999px;background:#fff;color:#1d1d1f;font:inherit;font-size:12px;cursor:pointer}.cfg-action:hover{background:#f2f2f7}.cfg-table{width:100%;margin:8px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.cfg-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.cfg-table th,.cfg-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.cfg-table th{background:#f2f2f7;font-weight:600}.cfg-table tr.cfg-truncated td{background:#fff8e6}.cfg-lookup{display:flex;gap:8px;margin:8px 0}.cfg-lookup input,.cfg-body input[type="search"]{width:min(360px,100%);box-sizing:border-box;padding:7px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.cfg-lookup button{padding:7px 14px;border:1px solid #1d1d1f;border-radius:8px;background:#1d1d1f;color:#fff;font:inherit;font-size:13px;cursor:pointer}.cfg-lookup-result{margin:0 0 14px;font-size:13px}.cfg-caveats li{color:#6e4a00}.cfg-count{margin:4px 0;color:#6e6e73;font-size:11px}</style>`);
+document.head.insertAdjacentHTML("beforeend",`<style>.cfg-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:8px 22px 0;border-bottom:1px solid #d2d2d7;background:#fafafa}.cfg-tabs button{padding:8px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.cfg-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.cfg-body{flex:1;min-height:0;overflow:auto;padding:14px 28px 32px}.cfg-body section{max-width:1100px;margin:0 0 22px}.cfg-body h3{margin:0 0 8px;font-size:16px;font-weight:650}.cfg-body h4{margin:10px 0 6px;font-size:13px;font-weight:650}.cfg-body dl{display:grid;grid-template-columns:minmax(150px,max-content) 1fr;gap:6px 16px;margin:0}.cfg-body dl>div{display:contents}.cfg-body dt{color:#6e6e73;font-size:12px}.cfg-body dd{margin:0;font-size:13px;overflow-wrap:break-word}.cfg-body ul{margin:4px 0;padding-left:18px;font-size:13px}.cfg-body p{margin:6px 0;font-size:13px}.cfg-source{color:#8e8e93;font-size:10px;white-space:nowrap}.cfg-source code{font-size:10px}.cfg-notice{margin:6px 0 10px;padding:8px 12px;border-left:3px solid #b84f2c;background:#fff8f2;font-size:13px}.cfg-action{margin:6px 8px 0 0;padding:6px 12px;border:1px solid #8e8e93;border-radius:999px;background:#fff;color:#1d1d1f;font:inherit;font-size:12px;cursor:pointer}.cfg-action:hover{background:#f2f2f7}.cfg-table{width:100%;margin:8px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.cfg-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.cfg-table th,.cfg-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.cfg-table th{background:#f2f2f7;font-weight:600}.cfg-table tr.cfg-truncated td{background:#fff8e6}.cfg-lookup{display:flex;gap:8px;margin:8px 0}.cfg-lookup input,.cfg-body input[type="search"]{width:min(360px,100%);box-sizing:border-box;padding:7px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.cfg-lookup button{padding:7px 14px;border:1px solid #1d1d1f;border-radius:8px;background:#1d1d1f;color:#fff;font:inherit;font-size:13px;cursor:pointer}.cfg-lookup-result{margin:0 0 14px;font-size:13px}.cfg-caveats li{color:#6e4a00}.cfg-count{margin:4px 0;color:#6e6e73;font-size:11px}.cfg-body .cfg-top{margin:0 0 12px;color:#1d1d1f;font-size:16px;font-weight:600;line-height:1.4}.cfg-body .cfg-summary{max-width:1100px;margin:0 0 16px}.cfg-summary dd{font-size:14px}.cfg-details{max-width:1100px;margin:8px 0 16px}.cfg-details>summary{margin-bottom:10px;cursor:pointer;color:#1d1d1f;font-size:13px;font-weight:650}</style>`);
 /* KO_CONFIG_VIEW_END */
 /* KO_ROLES_VIEW_START: "Role in the measure" in the K view (standalone renderer; logic and wording from KoRoles). Every inserted value is escaped. */
 const koRolesModelCache=new Map();

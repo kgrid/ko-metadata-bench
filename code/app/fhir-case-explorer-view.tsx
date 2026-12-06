@@ -2,9 +2,11 @@
 
 // Read-only FHIR test-data explorer (server edition). All logic and wording come from
 // fhir-case-explorer.js, which the standalone edition shares through a synced copy.
-import { useEffect, useMemo, useState } from "react";
+// A case opens on one plain sentence from the answer key, CMS's description and the facts
+// the records hold; the answer-key counts and the records themselves are one click away.
+import { Fragment, useEffect, useMemo, useState } from "react";
 import {
-  caseLabel, caseSummary, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
+  caseFacts, caseHeadline, caseLabel, caseListLine, caseSummary, codeListIndex, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
   prefixLegend, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
@@ -19,14 +21,17 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
   const [caseId, setCaseId] = useState<string>(() => (initialCaseId && cases.some((item) => item.id === initialCaseId) ? initialCaseId : cases[0]?.id) ?? "");
   const [tab, setTab] = useState<Tab>("summary");
   const [resourceKey, setResourceKey] = useState<string | null>(null);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const lists = useMemo(() => codeListIndex(paths, read), [paths, read]);
   const visible = useMemo(() => filterCases(cases, query), [cases, query]);
   const selected = cases.find((item) => item.id === caseId) ?? null;
   const loaded = useMemo(() => caseId ? loadCase(paths, read, caseId) : null, [paths, read, caseId]);
   const summary = useMemo(() => loaded ? caseSummary(loaded) : null, [loaded]);
+  const facts = useMemo(() => loaded ? caseFacts(loaded, lists) : [], [loaded, lists]);
   const inventory = useMemo(() => loaded ? resourceInventory(loaded) : [], [loaded]);
   const entry = loaded && resourceKey ? findResource(loaded, resourceKey) : null;
-  const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); };
-  const openResource = (key: string) => { setResourceKey(key); setTab("detail"); };
+  const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); setRecordsOpen(false); };
+  const openResource = (key: string) => { setResourceKey(key); setTab("detail"); setRecordsOpen(true); };
 
   return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title">
     <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
@@ -34,7 +39,7 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
       <aside className="fhirCasePicker">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />
         <p className="fhirCaseCount" aria-live="polite">{visible.length} of {cases.length} test cases</p>
-        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} onClick={() => chooseCase(item.id)}><strong>{caseLabel(item)}</strong>{item.outcome && <span className="fhirCaseOutcome">{item.outcome.text}</span>}<small>{item.id}</small></button></li>)}</ul></nav>
+        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} title={item.id} onClick={() => chooseCase(item.id)}>{caseListLine(item)}</button></li>)}</ul></nav>
         {legend && <details className="fhirPrefixLegend"><summary>{L.legendTitle}</summary>
           <p>{L.legendIntro}</p>
           <table className="fhirTable"><thead><tr><th>{L.legendPrefix}</th><th>{L.legendPopulation}</th><th>{L.legendCases}</th></tr></thead><tbody>{legend.rows.map((row) => <tr key={row.prefix}><td><code>{row.prefix}</code></td><td>{row.label}</td><td>{row.cases}</td></tr>)}</tbody></table>
@@ -44,18 +49,26 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
       </aside>
       {loaded && selected ? <main className="fhirCaseMain">
         <header className="fhirCaseHeader"><h3>{caseLabel(selected)}</h3><code>{selected.id}</code></header>
-        {loaded.expected && <section className="fhirExpected" aria-label="Expected test result">
+        <section className="fhirCaseTop" aria-label="This test patient">
+          {caseHeadline(selected) && <p className="fhirHeadline">{caseHeadline(selected)}</p>}
+          {loaded.expected?.description && <p className="fhirDescriptionLine"><span>{L.descriptionLine}</span> {loaded.expected.description}</p>}
+          <p className="fhirRecordsLine">{L.recordsLine}</p>
+        </section>
+        {facts.length > 0 && <section className="fhirCaseFacts" aria-label={L.factsTitle}><h4>{L.factsTitle}</h4>
+          <ul>{facts.map((fact, index) => <li key={index}><span className="fhirFactLabel">{fact.label}:</span> {fact.text} {fact.sources.map((key, index) => <Fragment key={key}>{index > 0 && " "}<button type="button" className="fhirSourceLink" onClick={() => openResource(key)} aria-label={`Open ${key}`}>{`${key.split("/")[0]}/${key.split("/")[1].slice(0, 8)}`}</button></Fragment>)}</li>)}</ul>
+        </section>}
+        {loaded.expected && <details key={caseId} className="fhirExpected"><summary>{L.showCounts}</summary><section aria-label="Expected test result">
           <h4>{L.expected}</h4>
           <dl>{loaded.expected.populations.map((population) => <div key={population.code}><dt>{population.label}</dt><dd>{population.count ?? "—"}</dd></div>)}</dl>
           {selected.outcome && <p className="fhirOutcome"><strong>{L.outcome}:</strong> {selected.outcome.text}</p>}
           <p>{L.expectedNote} Measurement period {loaded.expected.period.start ?? "—"} to {loaded.expected.period.end ?? "—"}. File: <code>{loaded.expected.file}</code></p>
-        </section>}
+        </section></details>}
+        <details className="fhirRecords" open={recordsOpen} onToggle={(event) => setRecordsOpen((event.currentTarget as HTMLDetailsElement).open)}><summary>{L.showRecords} ({loaded.resources.length})</summary>
         <div className="fhirTabs" role="tablist" aria-label="Case views">
           {([["summary", L.tabSummary], ["resources", L.tabResources], ["detail", L.tabDetail]] as [Tab, string][]).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} disabled={id === "detail" && !entry} onClick={() => setTab(id)}>{label}</button>)}
         </div>
         <div className="fhirTabPanel" role="tabpanel">
           {tab === "summary" && summary && <>
-            <section className="fhirDescription"><h4>{L.description}</h4><p>{loaded.expected?.description || "—"}</p></section>
             <section><h4>{L.facts}</h4><p className="fhirNote">{L.datesNote}</p>
               <dl className="fhirFacts"><div><dt>Patient birth date</dt><dd>{summary.birthDate || "—"}</dd></div></dl>
               <table className="fhirTable"><caption>Encounters</caption><thead><tr><th>Encounter</th><th>Type</th><th>Class</th><th>Status</th><th>Start (as written)</th><th>End (as written)</th><th>Calendar days, start date to end date</th></tr></thead>
@@ -66,6 +79,7 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
           {tab === "resources" && <div className="fhirInventory">{inventory.map((group) => <section key={group.type}><h4>{group.type} <small>{group.entries.length}</small></h4><ul>{group.entries.map((item) => <li key={item.key}><button type="button" className="fhirLink" onClick={() => openResource(item.key)}><strong>{item.key}</strong><small>{item.headline || item.file}</small></button></li>)}</ul></section>)}</div>}
           {tab === "detail" && entry && loaded && <ResourceDetail entry={entry} references={resourceReferences(loaded, entry)} onOpen={openResource} />}
         </div>
+        </details>
       </main> : <main className="fhirCaseMain"><p>No test case selected.</p></main>}
     </div>
   </section></div>;
@@ -82,6 +96,6 @@ function ResourceDetail({ entry, references, onOpen }: { entry: Entry; reference
     {fields.codes.length > 0 && <table className="fhirTable"><caption>Codes</caption><thead><tr><th>Where</th><th>Code system</th><th>Code</th><th>Display</th></tr></thead><tbody>{fields.codes.map((code, index) => <tr key={`${code.path}-${index}`}><td>{code.path}</td><td title={code.systemUri}>{code.system}</td><td>{code.code}</td><td>{code.display || "—"}</td></tr>)}</tbody></table>}
     {fields.dates.length > 0 && <table className="fhirTable"><caption>Dates (as written)</caption><thead><tr><th>Where</th><th>Value</th></tr></thead><tbody>{fields.dates.map((date, index) => <tr key={`${date.path}-${index}`}><td>{date.path}</td><td>{date.value}</td></tr>)}</tbody></table>}
     {references.length > 0 && <table className="fhirTable"><caption>References</caption><thead><tr><th>Where</th><th>Points to</th></tr></thead><tbody>{references.map((reference, index) => <tr key={`${reference.path}-${index}`}><td>{reference.path}</td><td>{reference.target ? <button type="button" className="fhirLink" onClick={() => onOpen(reference.target!)}>{reference.reference}</button> : <span>{reference.reference} <em>({L.unresolved})</em></span>}</td></tr>)}</tbody></table>}
-    <details className="fhirRaw" open><summary>{L.rawJson}</summary><pre><code>{entry.text}</code></pre></details>
+    <details className="fhirRaw"><summary>{L.rawJson}</summary><pre><code>{entry.text}</code></pre></details>
   </article>;
 }

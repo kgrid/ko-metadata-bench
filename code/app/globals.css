@@ -1786,6 +1786,22 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .fhirExpected p.fhirOutcome { color: #1d1d1f; font-size: 13px; }
 .fhirCasePicker li button .fhirCaseOutcome { color: #3a3a3c; font-size: 11px; }
 .fhirCasePicker li button.active .fhirCaseOutcome { color: #fff; }
+/* A case opens on its plain top section; the answer-key counts and the records are closed details. */
+.fhirCasePicker li button { font-size: 12px; line-height: 1.35; }
+.fhirCaseTop { margin: 10px 0 4px; }
+.fhirCaseTop p { margin: 0 0 6px; }
+.fhirHeadline { color: #1d1d1f; font-size: 18px; font-weight: 650; line-height: 1.35; }
+.fhirDescriptionLine { color: #1d1d1f; font-size: 13px; line-height: 1.45; white-space: pre-wrap; }
+.fhirDescriptionLine span { color: #6e6e73; font-weight: 600; }
+.fhirRecordsLine { color: #6e6e73; font-size: 13px; }
+.fhirCaseFacts h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 650; }
+.fhirCaseFacts ul { margin: 0; padding: 0; list-style: none; }
+.fhirCaseFacts li { padding: 4px 0; border-bottom: 1px solid #f0f0f3; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+.fhirFactLabel { color: #6e6e73; font-weight: 600; }
+.fhirSourceLink { margin-left: 4px; padding: 0; border: 0; background: none; color: #8e8e93; font: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; text-decoration: underline; cursor: pointer; }
+.fhirExpected > summary, .fhirRecords > summary { cursor: pointer; font-size: 13px; font-weight: 650; color: #1d1d1f; }
+.fhirExpected > section { margin-top: 8px; }
+.fhirRecords { margin: 12px 0; padding: 10px 14px; border: 1px solid #d2d2d7; border-radius: 10px; background: #fff; }
 .fhirPrefixLegend { flex: 0 1 auto; max-height: 45%; overflow: auto; border-top: 1px solid #d2d2d7; padding-top: 6px; font-size: 11px; color: #3a3a3c; }
 .fhirPrefixLegend summary { cursor: pointer; font-size: 12px; font-weight: 650; color: #1d1d1f; }
 .fhirPrefixLegend p { margin: 6px 0; line-height: 1.4; }
@@ -1836,6 +1852,11 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .cfgSource { color: #8e8e93; font-size: 10px; white-space: nowrap; }
 .cfgSource code { font-size: 10px; }
 .cfgNotice { margin: 6px 0 10px; padding: 8px 12px; border-left: 3px solid #b84f2c; background: #fff8f2; font-size: 13px; }
+.cfgTop { margin: 0 0 12px !important; color: #1d1d1f; font-size: 16px !important; font-weight: 600; line-height: 1.4; }
+.cfgSummary { max-width: 1100px; margin: 0 0 16px !important; }
+.cfgSummary dd { font-size: 14px; }
+.cfgDetails { max-width: 1100px; margin: 8px 0 16px; }
+.cfgDetails > summary { margin-bottom: 10px; cursor: pointer; color: #1d1d1f; font-size: 13px; font-weight: 650; }
 .cfgAction { margin: 6px 8px 0 0; padding: 6px 12px; border: 1px solid #8e8e93; border-radius: 999px; background: #fff; color: #1d1d1f; font: inherit; font-size: 12px; cursor: pointer; }
 .cfgAction:hover { background: #f2f2f7; }
 .cfgTable { width: 100%; margin: 8px 0 14px; border-collapse: collapse; font-size: 12px; background: #fff; }

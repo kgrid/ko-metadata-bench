@@ -108,3 +108,26 @@ test("both editions carry the same module and wording, and no control for full V
     assert.doesNotMatch(source, /type=["']?file|<select|showOpenFilePicker|FileReader|\bupload\b|\bimport (?:VSAC|value sets)\b/i, `${name} offers no file, select, upload or import control`);
   }
 });
+
+test("each tab's top sentence and the Settings summary come from the model; a value not declared drops its line", () => {
+  const model = {
+    engine: { package: "engine-x", version: "2.0" },
+    measurementPeriod: { caseCount: 3, casePeriods: [{ start: "2026-01-01", end: "2026-12-31", count: 3 }] },
+    included: { terminology: "copies", name: "CMS's public copies", valueSetCount: 4, truncated: [{}] },
+    results: [{ terminology: "other", matches: 1, rows: 3 }, { terminology: "copies", matches: 2, rows: 3 }],
+  };
+  assert.deepEqual(X.settingsSummary(model), [
+    ["Engine", "engine-x 2.0"],
+    ["Year", "each test case's own period: 2026-01-01 to 2026-12-31 (3 of 3)"],
+    ["Code lists", "4 included, CMS's copies; 1 cut short"],
+    ["Result", "2 of 3 test cases match CMS's answer key"],
+  ]);
+  const bare = { ...model, engine: { package: "" }, measurementPeriod: { caseCount: 0, casePeriods: [] }, included: { ...model.included, name: "Local copies" }, results: [] };
+  assert.deepEqual(X.settingsSummary(bare), [["Code lists", "4 included; 1 cut short"]]);
+  assert.equal(X.terminologyTopText({ truncated: [{}, {}, {}] }), "The lists of medical codes the rules check against; 3 are cut short.");
+  assert.equal(X.terminologyTopText({ truncated: [{}] }), "The lists of medical codes the rules check against; 1 is cut short.");
+  assert.equal(X.terminologyTopText({ truncated: [] }), "The lists of medical codes the rules check against; none is cut short.");
+  assert.equal(X.CONFIG_LABELS.topOverview, "How our run was set up: which engine, which year, which code lists.");
+  assert.equal(X.CONFIG_LABELS.topDependency, "Why the full code lists aren't included, and how to get them.");
+  assert.equal(X.CONFIG_LABELS.showDetails, "Show details");
+});

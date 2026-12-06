@@ -92,6 +92,19 @@ test("not distributed: the KO's own dependency declaration and notice", () => {
   assert.equal(noticeOrigin, "Project policy for this knowledge object");
 });
 
+test("the Settings summary and the Value sets sentence, computed from the KO", () => {
+  for (const [name, ed] of Object.entries({ server, standalone })) {
+    const model = X.buildConfigModel(paths, (path) => ed.files[`1/${path}`]);
+    assert.deepEqual(X.settingsSummary(model), [
+      ["Engine", "fqm-execution 1.8.5"],
+      ["Year", "each test case's own period: 2026-01-01 to 2026-12-31 (140 of 140)"],
+      ["Code lists", "53 included, CMS's copies; 3 cut short"],
+      ["Result", "139 of 140 test cases match CMS's answer key"],
+    ], name);
+    assert.equal(X.terminologyTopText(model.included), "The lists of medical codes the rules check against; 3 are cut short.", name);
+  }
+});
+
 test("known limitation and recorded results agree with the result files", () => {
   const { knownLimitation, results } = model;
   assert.deepEqual(knownLimitation.expected, { cases: 140, match: 139 });

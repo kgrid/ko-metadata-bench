@@ -73,14 +73,15 @@ test("the standalone carries the same module and the same wording as the server 
 
 const counts = (ip, d, dx, n) => [["initial-population", ip], ["denominator", d], ["denominator-exclusion", dx], ["numerator", n]].map(([code, count]) => ({ code, label: code, count }));
 
-test("expected outcome: per hospital stay, computed only from the expected counts", () => {
+test("expected outcome: per hospital stay, computed only from the expected counts, in the Story's words", () => {
   assert.equal(X.expectedOutcome(counts(0, 0, 0, 0)).text, "not in the measure");
-  assert.equal(X.expectedOutcome(counts(1, 1, 0, 1)).text, "1 stay: 1 met, 0 left out, 0 not met");
-  assert.equal(X.expectedOutcome(counts(1, 1, 1, 0)).text, "1 stay: 0 met, 1 left out, 0 not met");
-  assert.equal(X.expectedOutcome(counts(1, 1, 0, 0)).text, "1 stay: 0 met, 0 left out, 1 not met");
-  assert.equal(X.expectedOutcome(counts(2, 2, 0, 2)).text, "2 stays: 2 met, 0 left out, 0 not met");
-  assert.equal(X.expectedOutcome(counts(2, 2, 1, 1)).text, "2 stays: 1 met, 1 left out, 0 not met");
-  assert.deepEqual(X.expectedOutcome(counts(2, 2, 0, 0)), { stays: 2, met: 0, leftOut: 0, notMet: 2, text: "2 stays: 0 met, 0 left out, 2 not met" });
+  assert.equal(X.expectedOutcome(counts(1, 1, 0, 1)).text, "passed");
+  assert.equal(X.expectedOutcome(counts(1, 1, 1, 0)).text, "set aside");
+  assert.equal(X.expectedOutcome(counts(1, 1, 0, 0)).text, "did not pass");
+  assert.equal(X.expectedOutcome(counts(2, 2, 0, 2)).text, "2 stays: 2 passed");
+  assert.equal(X.expectedOutcome(counts(2, 2, 1, 1)).text, "2 stays: 1 passed, 1 set aside");
+  assert.equal(X.expectedOutcome(counts(3, 3, 1, 1)).text, "3 stays: 1 passed, 1 set aside, 1 did not pass");
+  assert.deepEqual(X.expectedOutcome(counts(2, 2, 0, 0)), { stays: 2, met: 0, leftOut: 0, notMet: 2, text: "2 stays: 2 did not pass" });
   // Nothing is guessed: missing or inconsistent counts give no outcome.
   for (const bad of [counts(1, 1, 0, null), counts(1, 1, 0, 1.5), counts(1, 1, 0, -1), counts(0, 1, 0, 0), counts(2, 1, 0, 1), counts(1, 1, 1, 1), []]) assert.equal(X.expectedOutcome(bad), null);
 });
@@ -115,9 +116,71 @@ test("title prefixes: the legend appears only when every case's prefix agrees wi
 
 test("the standalone FHIR view inserts outcomes and legend values only through escapeHtml", () => {
   const view = read("outputs/Knowledge-Object-Workbench.html").match(/\/\* FHIR_DATA_VIEW_START[\s\S]*?\/\* FHIR_DATA_VIEW_END \*\//)[0];
-  for (const value of ["item.outcome.text", "selected.outcome.text", "L.outcome", "L.legendTitle", "L.legendIntro", "L.legendPrefix", "L.legendPopulation", "L.legendCases", "L.legendCheck", "L.legendQuotes", "row.prefix", "row.label", "row.cases", "item.text", "item.cite"]) {
+  // Function results: always inside e(...), never inserted bare.
+  for (const call of ["X.caseListLine(item)", "headline", "fact.label", "fact.text", "expected.description", "L.descriptionLine", "L.recordsLine", "L.factsTitle", "L.showCounts", "L.showRecords"]) {
+    assert.ok(view.includes(`\${e(${call})}`), `${call} is shown escaped`);
+    assert.ok(!view.includes(`\${${call}}`), `${call} is never shown unescaped`);
+  }
+  for (const value of ["selected.outcome.text", "L.outcome", "L.legendTitle", "L.legendIntro", "L.legendPrefix", "L.legendPopulation", "L.legendCases", "L.legendCheck", "L.legendQuotes", "row.prefix", "row.label", "row.cases", "item.text", "item.cite"]) {
     const uses = [...view.matchAll(new RegExp(`\\$\\{([^{}\`]*\\b${value.replace(/\./g, "\\.")}\\b[^{}\`]*)\\}`, "g"))].map((match) => match[1]);
     assert.ok(uses.length, `${value} is shown`);
     for (const use of uses) assert.equal(use, `e(${value})`, `${value} is escaped`);
   }
+});
+
+// A small case shaped like a MADiE case: one patient, two inpatient stays, an ED visit, and records with and without names.
+const caseOf = (resources) => ({ id: "c", resources: resources.map((resource) => ({ type: resource.resourceType, id: resource.id, file: `${resource.resourceType}-${resource.id}.json`, path: "", text: JSON.stringify(resource), resource })), expected: null, extraExpectedReports: [], problems: [] });
+const listsOf = (entries) => new Map(entries);
+
+test("headline: one sentence from the answer key's counts, in the Story's words", () => {
+  const headline = (number, populations) => X.caseHeadline({ number, outcome: X.expectedOutcome(populations) });
+  assert.equal(headline(114, counts(1, 1, 0, 0)), "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+  assert.equal(headline(1, counts(1, 1, 0, 1)), "Test patient #1: 1 hospital stay. CMS's answer key says it passed.");
+  assert.equal(headline(2, counts(1, 1, 1, 0)), "Test patient #2: 1 hospital stay. CMS's answer key says it was set aside.");
+  assert.equal(headline(97, counts(2, 2, 1, 1)), "Test patient #97: 2 hospital stays. CMS's answer key says 1 passed and 1 was set aside.");
+  assert.equal(headline(3, counts(3, 3, 1, 1)), "Test patient #3: 3 hospital stays. CMS's answer key says 1 passed, 1 was set aside and 1 did not pass.");
+  assert.equal(headline(7, counts(0, 0, 0, 0)), "Test patient #7: no hospital stay that this measure counts, per CMS's answer key.");
+  assert.equal(headline(null, counts(1, 1, 0, 1)), "Test patient (no number): 1 hospital stay. CMS's answer key says it passed.");
+  assert.equal(X.caseHeadline({ number: 5, outcome: null }), null, "no counts, no sentence");
+  assert.equal(X.caseListLine({ number: 5, outcome: null, title: "IPPass X" }), "5 · no answer key · IPPass X");
+});
+
+test("facts: only what the resources hold, each naming its records; unnamed codes are named from the code lists and labelled", () => {
+  const patient = { resourceType: "Patient", id: "p", birthDate: "1975-01-02" };
+  const stay = (id, start, end) => ({ resourceType: "Encounter", id, class: { code: "IMP", display: "inpatient encounter" }, period: { start, end } });
+  const loaded = caseOf([
+    patient, stay("e1", "2026-04-01T08:00:00Z", "2026-04-05T08:15:00Z"), stay("e2", "2026-11-01T08:00:00Z", "2026-11-26T08:15:00Z"),
+    { resourceType: "Encounter", id: "ed", class: { code: "EMER", display: "emergency" }, period: { start: "2026-03-31T09:00:00Z" } },
+    { resourceType: "Condition", id: "c1", code: { coding: [{ system: "http://snomed.info/sct", code: "1", display: "Stroke" }] } },
+    { resourceType: "Claim", id: "cl", diagnosis: [{ diagnosisReference: { reference: "Condition/c1" }, type: [{ coding: [{ code: "principal" }] }] }] },
+    { resourceType: "MedicationAdministration", id: "m1", status: "completed", medicationCodeableConcept: { coding: [{ system: "http://www.nlm.nih.gov/research/umls/rxnorm", code: "200" }] }, effectivePeriod: { start: "2026-11-01T09:00:00Z" } },
+    { resourceType: "MedicationAdministration", id: "m2", status: "not-done", medicationCodeableConcept: { coding: [{ system: "http://www.nlm.nih.gov/research/umls/rxnorm", code: "999" }] }, statusReason: [{ coding: [{ code: "r", display: "Refused" }] }] },
+    { resourceType: "ServiceRequest", id: "s1", doNotPerform: true, code: { coding: [{ code: "d", display: "Foot pump" }] }, extension: [{ url: "http://x/qicore-doNotPerformReason", valueCodeableConcept: { coding: [{ code: "r", display: "Refused" }] } }] },
+    { resourceType: "Observation", id: "o1", code: { coding: [{ system: "http://loinc.org", code: "34714-6" }] }, valueQuantity: { value: 3, unit: "{INR}" }, effectiveDateTime: "2026-11-01T09:00:00Z" },
+  ]);
+  const lists = listsOf([["http://www.nlm.nih.gov/research/umls/rxnorm|200", ["Heparin"]], ["http://loinc.org|34714-6", ["INR"]]]);
+  assert.deepEqual(X.caseFacts(loaded, lists).map(({ label, text, sources }) => [label, text, sources]), [
+    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)", ["Patient/p", "Encounter/e1", "Encounter/e2"]],
+    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days", ["Encounter/e1"]],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", ["Encounter/e2"]],
+    ["Other visit", "emergency, 2026-03-31", ["Encounter/ed"]],
+    ["Main diagnosis", "Stroke", ["Condition/c1"]],
+    ["Medicine given", "200 (RxNorm) · in code list: Heparin, 2026-11-01", ["MedicationAdministration/m1"]],
+    ["Medicine not given", "999 (RxNorm) · not in the included code lists; reason: Refused", ["MedicationAdministration/m2"]],
+    ["Ordered not to be done", "Foot pump; reason: Refused", ["ServiceRequest/s1"]],
+    ["Test", "34714-6 (LOINC) · in code list: INR; result: 3 {INR}, 2026-11-01", ["Observation/o1"]],
+  ]);
+});
+
+test("facts: a missing field leaves its fact out instead of guessing", () => {
+  // No birth date: no age. A stay with no start: no stay line. A condition without a principal mark is just "Diagnosis".
+  const loaded = caseOf([
+    { resourceType: "Patient", id: "p" },
+    { resourceType: "Encounter", id: "e", class: { code: "IMP" }, period: {} },
+    { resourceType: "Condition", id: "c", code: { coding: [{ code: "1", display: "Stroke" }] } },
+  ]);
+  assert.deepEqual(X.caseFacts(loaded).map((fact) => [fact.label, fact.text]), [["Diagnosis", "Stroke"]]);
+  assert.equal(X.ageOn("1975-01-02", "2026-01-01"), 50);
+  assert.equal(X.ageOn("1975-01-02", "2026-01-02"), 51);
+  assert.equal(X.ageOn("", "2026-01-02"), null);
 });

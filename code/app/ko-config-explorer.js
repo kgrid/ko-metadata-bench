@@ -25,6 +25,9 @@ export const CONFIG_LABELS = Object.freeze({
   lookupCode: "Look up a code",
   openCase: "Open this case in FHIR DATA",
   source: "Source",
+  showDetails: "Show details",
+  topOverview: "How our run was set up: which engine, which year, which code lists.",
+  topDependency: "Why the full code lists aren't included, and how to get them.",
 });
 
 /** @typedef {{ file: string, line: number | null }} Source */
@@ -250,3 +253,21 @@ export const sdeText = (engine) => engine.calculateSDEs === false ? "not compute
 export const resultText = (result) => `${result.label}: ${result.matches ?? "—"}/${result.rows ?? "—"}`;
 export const caseText = (mismatch) => `Case ${mismatch.case_number} (${String(mismatch.case_id).slice(0, 8)}): ${mismatch.description}`;
 export const countText = n;
+
+// The one plain sentence at the top of the Value sets tab; the number is counted from the files.
+export const terminologyTopText = (included) => {
+  const cut = included.truncated.length;
+  return `The lists of medical codes the rules check against; ${cut === 0 ? "none is" : `${cut} ${cut === 1 ? "is" : "are"}`} cut short.`;
+};
+
+// The short Settings summary: [label, text] rows, each left out when its values are not declared.
+export function settingsSummary(model) {
+  const { engine, measurementPeriod: mp, included, results } = model;
+  const rows = [];
+  if (engine.package) rows.push(["Engine", engineText(engine)]);
+  if (mp.casePeriods.length) rows.push(["Year", `each test case's own period: ${mp.casePeriods.map((item) => `${item.start} to ${item.end} (${item.count} of ${mp.caseCount})`).join("; ")}`]);
+  if (included.valueSetCount) rows.push(["Code lists", `${included.valueSetCount} included${/^CMS's\b/.test(included.name) ? ", CMS's copies" : ""}; ${included.truncated.length} cut short`]);
+  const run = results.find((result) => result.terminology === included.terminology && Number.isInteger(result.matches) && Number.isInteger(result.rows));
+  if (run) rows.push(["Result", `${run.matches} of ${run.rows} test cases match CMS's answer key`]);
+  return rows;
+}

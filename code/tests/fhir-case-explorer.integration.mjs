@@ -143,28 +143,88 @@ test("all 140 expected outcomes, per stay, match each MeasureReport file's own c
       const report = folder.map((path) => JSON.parse(cms108.read(path))).find((resource) => resource.resourceType === "MeasureReport");
       const raw = Object.fromEntries(report.group[0].population.map((population) => [population.code.coding[0].code, population.count]));
       const [ip, d, dx, n] = ["initial-population", "denominator", "denominator-exclusion", "numerator"].map((code) => raw[code]);
-      const expected = ip === 0 ? "not in the measure" : `${ip} stay${ip === 1 ? "" : "s"}: ${n} met, ${dx} left out, ${d - dx - n} not met`;
+      const parts = [[n, "passed"], [dx, "set aside"], [d - dx - n, "did not pass"]].filter(([count]) => count > 0);
+      const expected = ip === 0 ? "not in the measure" : ip === 1 ? parts[0][1] : `${ip} stays: ${parts.map(([count, word]) => `${count} ${word}`).join(", ")}`;
       assert.equal(item.outcome?.text, expected, `${name} case ${item.number}`);
       tally.set(item.outcome.text, (tally.get(item.outcome.text) ?? 0) + 1);
     }
     assert.deepEqual(Object.fromEntries([...tally].sort()), {
-      "1 stay: 0 met, 0 left out, 1 not met": 28,
-      "1 stay: 0 met, 1 left out, 0 not met": 27,
-      "1 stay: 1 met, 0 left out, 0 not met": 73,
-      "2 stays: 0 met, 0 left out, 2 not met": 2,
-      "2 stays: 1 met, 0 left out, 1 not met": 1,
-      "2 stays: 1 met, 1 left out, 0 not met": 1,
-      "2 stays: 2 met, 0 left out, 0 not met": 1,
+      "2 stays: 1 passed, 1 did not pass": 1,
+      "2 stays: 1 passed, 1 set aside": 1,
+      "2 stays: 2 did not pass": 2,
+      "2 stays: 2 passed": 1,
+      "did not pass": 28,
       "not in the measure": 7,
+      "passed": 73,
+      "set aside": 27,
     }, name);
     const byNumber = (number) => list.find((item) => item.number === number);
-    assert.equal(byNumber(95).outcome.text, "2 stays: 2 met, 0 left out, 0 not met");
-    assert.equal(byNumber(96).outcome.text, "2 stays: 1 met, 0 left out, 1 not met");
-    assert.equal(byNumber(97).outcome.text, "2 stays: 1 met, 1 left out, 0 not met");
-    assert.equal(byNumber(125).outcome.text, "2 stays: 0 met, 0 left out, 2 not met");
-    assert.equal(byNumber(126).outcome.text, "2 stays: 0 met, 0 left out, 2 not met");
+    assert.equal(byNumber(95).outcome.text, "2 stays: 2 passed");
+    assert.equal(byNumber(96).outcome.text, "2 stays: 1 passed, 1 did not pass");
+    assert.equal(byNumber(97).outcome.text, "2 stays: 1 passed, 1 set aside");
+    assert.equal(byNumber(125).outcome.text, "2 stays: 2 did not pass");
+    assert.equal(byNumber(126).outcome.text, "2 stays: 2 did not pass");
+    assert.equal(X.caseListLine(byNumber(114)), "114 · did not pass · NUMERFail INR30");
+    assert.equal(X.caseListLine(byNumber(97)), "97 · 2 stays: 1 passed, 1 set aside · NUMERPass TestMultipleOccur1inExcl1inNum");
   }
   assert.deepEqual(editions.standalone, editions.server);
+});
+
+// [case number, headline, [label, text] facts]. Each fact restates fields of the case's own resources.
+const TOPS = [
+  [114, "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.", [
+    ["Age at admission", "51 at admission on 2026-11-01 (born 1975-01-02)"],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days"],
+    ["Test", "34714-6 (LOINC) · in code list: INR; result: 3 {INR}, 2026-11-01"],
+  ]],
+  [97, "Test patient #97: 2 hospital stays. CMS's answer key says 1 passed and 1 was set aside.", [
+    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)"],
+    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days"],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days"],
+    ["Procedure done", "133918004 (SNOMED CT) · in code list: Comfort Measures, 2026-04-01"],
+    ["Medicine given", "warfarin sodium 1 MG Oral Tablet, 2026-11-01"],
+  ]],
+  [20, "Test patient #20: 1 hospital stay. CMS's answer key says it was set aside.", [
+    ["Age at admission", "46 at admission on 2026-07-04 and 2026-07-05 (born 1979-09-02)"],
+    ["Hospital stay in the records", "2026-07-04 to 2026-07-04, 0 calendar days"],
+    ["Hospital stay in the records", "2026-07-05 to 2026-07-07, 2 calendar days"],
+    ["Other visit", "emergency, 2026-07-05"],
+    ["Diagnosis", "Failed attempted abortion complicated by embolism (disorder)"],
+  ]],
+  [7, "Test patient #7: no hospital stay that this measure counts, per CMS's answer key.", null],
+];
+
+test("a case opens on one sentence from the answer key and the facts its records hold, in both editions", () => {
+  for (const [name, ed] of Object.entries({ server: cms108, standalone: standalone108 })) {
+    const list = editions[name];
+    const lists = X.codeListIndex(ed.paths, ed.read);
+    for (const [number, headline, facts] of TOPS) {
+      const item = list.find((entry) => entry.number === number);
+      assert.equal(X.caseHeadline(item), headline, `${name} #${number}`);
+      if (facts) assert.deepEqual(X.caseFacts(X.loadCase(ed.paths, ed.read, item.id), lists).map((fact) => [fact.label, fact.text]), facts, `${name} #${number}`);
+    }
+    for (const item of list) {
+      assert.ok(X.caseHeadline(item), `${name} #${item.number} has a headline`);
+      const loaded = X.loadCase(ed.paths, ed.read, item.id);
+      const keys = new Set(loaded.resources.map(X.resourceKey));
+      for (const fact of X.caseFacts(loaded, lists)) {
+        assert.ok(fact.sources.length && fact.sources.every((key) => keys.has(key)), `${name} #${item.number}: ${fact.label} names its records`);
+        // The code lists' own titles may say "Prophylaxis"; the Bench's words never do.
+        const ownWords = [...new Set([...lists.values()].flat())].reduce((text, title) => text.split(`${X.CODE_LIST_WORDS.inCodeList} ${title}`).join(""), `${fact.label} ${fact.text}`);
+        assert.doesNotMatch(ownWords, /prevention|prophylaxis/i, `${name} #${item.number}: the Bench does not class anything as prevention`);
+      }
+    }
+  }
+});
+
+test("a code without a name in the file is named only from the included code lists", () => {
+  const lists = X.codeListIndex(cms108.paths, cms108.read);
+  assert.deepEqual(lists.get("http://loinc.org|34714-6"), ["INR"]);
+  const vs = cms108.paths.filter((path) => path.startsWith("valuesets/cms-cutoff-c55c7058/") && path.endsWith(".json"));
+  assert.equal(vs.length, 53);
+  // Every list title in the index is the title of one of those 53 files.
+  const titles = new Set(vs.map((path) => JSON.parse(cms108.read(path)).title));
+  for (const found of lists.values()) for (const title of found) assert.ok(titles.has(title), title);
 });
 
 test("prefix legend: every CMS108 prefix agrees with its counts; quotes are the KO's own lines 20 and 26", () => {

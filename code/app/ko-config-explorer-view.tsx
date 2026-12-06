@@ -3,10 +3,11 @@
 // Read-only evaluation-configuration panel (server edition). Logic and wording come from
 // ko-config-explorer.js, which the standalone edition shares through a synced copy. There is
 // deliberately no control to select, upload, import or compare full VSAC expansions.
+// Each tab opens on one plain sentence; long tables and full declarations sit under "Show details".
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import {
   buildConfigModel, casePeriodText, caseText, CONFIG_LABELS as L, countText, engineText, lookupCode, periodText,
-  resultText, sdeText, searchValueSets, sourceText, truncatedText, valueSetCountText,
+  resultText, sdeText, searchValueSets, settingsSummary, sourceText, terminologyTopText, truncatedText, valueSetCountText,
 } from "./ko-config-explorer.js";
 
 type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; runnerAvailable: boolean; onClose: () => void; onOpenCase: (caseId: string) => void; initialTab?: Tab };
@@ -44,6 +45,9 @@ export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable,
     <div className="cfgTabs" role="tablist" aria-label="Configuration views">{tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
     <div className="cfgBody" role="tabpanel">
       {tab === "overview" && <>
+        <p className="cfgTop">{L.topOverview}</p>
+        <dl className="cfgSummary">{settingsSummary(model).map(([label, text]) => <Row key={label} label={label}>{text}</Row>)}</dl>
+        <details className="cfgDetails"><summary>{L.showDetails}</summary>
         <section aria-label={L.period}><h3>1. {L.period}</h3><dl>
           <Row label="Rule">{mp.rule || "not declared"} <Src source={mp.ruleSource} /></Row>
           {mp.casePeriods.map((item) => <Row key={`${item.start}|${item.end}`} label="Test cases">{casePeriodText(model, item)} <Src source={mp.casePeriodsSource} /></Row>)}
@@ -88,20 +92,24 @@ export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable,
           {!runnerAvailable && <p><strong>{L.notRunInBench}</strong></p>}
           <ul>{results.map((result) => <li key={result.file} className="cfgResult">{resultText(result)} <small>({result.reproducible})</small> <Src source={result.source} /></li>)}</ul>
         </section>
+        </details>
       </>}
       {tab === "terminology" && <section aria-label={L.tabTerminology}>
-        <h3>{L.tabTerminology}</h3><p>{valueSetCountText(included)}. Truncation is detected from each file: a copy is truncated only when its declared expansion.total is larger than the codes it lists.</p>
+        <h3>{L.tabTerminology}</h3><p className="cfgTop">{terminologyTopText(included)}</p>
         <form className="cfgLookup" onSubmit={submitLookup}><input type="text" value={codeInput} onChange={(event) => setCodeInput(event.target.value)} placeholder="For example 0F150D3" aria-label={L.lookupCode} /><button type="submit">Look up</button></form>
         <div aria-live="polite" className="cfgLookupResult">{lookup && <>
           <p><strong>{lookup.summary}</strong></p>
           {lookup.found.length > 0 && <ul>{(lookup.found as FoundItem[]).map((item) => <li key={item.url}>{item.title} <code>{item.url}</code></li>)}</ul>}
           {lookup.truncatedMisses.length > 0 && <ul className="cfgCaveats">{(lookup.truncatedMisses as Caveat[]).map((item) => <li key={item.url}>{item.text}</li>)}</ul>}
         </>}</div>
+        <details className="cfgDetails"><summary>{L.showDetails}</summary>
+        <p>{valueSetCountText(included)}. Truncation is detected from each file: a copy is truncated only when its declared expansion.total is larger than the codes it lists.</p>
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name or URL" aria-label={L.searchValueSets} />
         <p className="cfgCount">{visible.length} of {model.catalog.length} value sets</p>
         <table className="cfgTable"><caption>Included value sets</caption><thead><tr><th>Value set</th><th>Version</th><th>Codes listed</th><th>Declared total</th><th>Status</th><th>URL and file</th></tr></thead><tbody>
           {visible.map((item) => <tr key={item.file} className={item.status === "truncated" ? "cfgTruncated" : undefined}><td>{item.title}</td><td>{item.version}</td><td>{countText(item.listed)}</td><td>{countText(item.total)}</td><td>{item.status}</td><td><code>{item.url}</code><br /><small>{item.file}</small></td></tr>)}
         </tbody></table>
+        </details>
       </section>}
       {tab === "limitation" && <section aria-label={L.tabLimitation}>
         <h3>{L.tabLimitation}</h3>
@@ -116,20 +124,25 @@ export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable,
         {openCaseButtons}
       </section>}
       {tab === "dependency" && <section aria-label={L.tabDependency}>
-        <h3>{L.tabDependency}</h3><h4>{L.notDistributedHeading}</h4>
+        <h3>{L.tabDependency}</h3><p className="cfgTop">{L.topDependency}</p><h4>{L.notDistributedHeading}</h4>
+        <p className="cfgNotice">{notDistributed.notice}</p>
         {dependency ? <><dl>
-          <Row label="Declared in"><code>{sourceText(dependency.source)}</code> (knowledge element {dependency.element})</Row>
-          <Row label="Address">{dependency.id}</Row>
-          <Row label="Title">{dependency.title}</Row>
           <Row label="File">{dependency.name}</Row>
           <Row label="Release">{dependency.version}</Row>
-          <Row label="Access route">{dependency.access.description}<ul>{dependency.access.sources.map((item: string) => <li key={item}>{item}</li>)}</ul></Row>
-          <Row label="License">{dependency.license.description}<ul>{dependency.license.sources.map((item: string) => <li key={item}>{item}</li>)}</ul></Row>
-          <Row label="Declaration (as written)">{dependency.description}</Row>
+          <Row label="Access route">{dependency.access.description}</Row>
+          <Row label="License">{dependency.license.description}</Row>
         </dl>
+          <details className="cfgDetails"><summary>{L.showDetails}</summary><dl>
+            <Row label="Declared in"><code>{sourceText(dependency.source)}</code> (knowledge element {dependency.element})</Row>
+            <Row label="Address">{dependency.id}</Row>
+            <Row label="Title">{dependency.title}</Row>
+            <Row label="Access route, sources"><ul>{dependency.access.sources.map((item: string) => <li key={item}>{item}</li>)}</ul></Row>
+            <Row label="License, sources"><ul>{dependency.license.sources.map((item: string) => <li key={item}>{item}</li>)}</ul></Row>
+            <Row label="Declaration (as written)">{dependency.description}</Row>
+          </dl>
           <table className="cfgTable"><caption>Files and checksums (none of these files is in this package)</caption><thead><tr><th>File</th><th>What it is</th><th>sha256</th></tr></thead><tbody>{(dependency.parts as Part[]).map((part) => <tr key={part.sha256}><td>{part.name}</td><td>{part.description}</td><td><code>{part.sha256}</code></td></tr>)}</tbody></table>
+          </details>
         </> : <p>No dependency is declared for {included.folder}.</p>}
-        <p className="cfgNotice">{notDistributed.notice}</p>
       </section>}
     </div>
   </section></div>;

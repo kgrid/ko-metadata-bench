@@ -55,19 +55,41 @@ for (const [edition, url] of [
     await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("b0932ba4");
     await expect(caseButtons).toHaveCount(1);
     await expect(dialog.getByText("1 of 140 test cases", { exact: true })).toBeVisible();
+    // One line per case: number, plain result, title as written.
+    await expect(caseButtons.first()).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
     await caseButtons.first().click();
     await expect(dialog.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
 
+    // The case opens on one sentence, CMS's description, and the facts its records hold; the rest is closed.
+    const top = dialog.getByRole("region", { name: "This test patient" });
+    await expect(top.locator("p")).toHaveText([
+      "Test patient #128: 1 hospital stay. CMS's answer key says it was set aside.",
+      "CMS test description (as written): SCIP_ principal GenSurg with procedure datetime DuringEnc",
+      "These are the records the rules read for this patient.",
+    ]);
+    const facts = dialog.getByRole("region", { name: "What the records say" });
+    await expect(facts.locator("li")).toHaveText([
+      /^Age at admission: 25 at admission on 2026-09-02 \(born 2001-09-01\) Patient\/b0932ba4 Encounter\/b361588d$/,
+      /^Hospital stay in the records: 2026-09-02 to 2026-12-31, 120 calendar days Encounter\/b361588d$/,
+      /^Procedure done: Bypass Right Hepatic Duct to Duodenum with Intraluminal Device, Open Approach, 2026-09-02 Procedure\/31285a8f$/,
+    ]);
+    const countsBox = dialog.locator("details.fhirExpected, details.fhir-expected");
+    const records = dialog.locator("details.fhirRecords, details.fhir-records");
+    await expect(countsBox.locator("summary")).toHaveText("Show the answer-key counts");
+    await expect(records.locator("summary")).toHaveText("Show the records (7)");
+    for (const box of [countsBox, records]) await expect(box).not.toHaveAttribute("open", "");
     const expected = dialog.getByRole("region", { name: "Expected test result" });
+    await expect(expected).toBeHidden();
+    await expect(dialog.getByRole("table", { name: "Encounters" })).toBeHidden();
+
+    await countsBox.locator("summary").click();
     await expect(expected.getByRole("heading", { name: "Expected test result (what CMS says the answer should be; not an input to the measure)" })).toBeVisible();
     for (const [label, count] of [["Initial Population", "1"], ["Denominator", "1"], ["Denominator Exclusions", "1"], ["Numerator", "0"]]) {
       await expect(expected.locator("dl > div").filter({ has: page.getByText(label, { exact: true }) }).locator("dd")).toHaveText(count);
     }
-    await expect(dialog.getByRole("heading", { name: "CMS test description (as written)" })).toBeVisible();
-    await expect(dialog.getByText("SCIP_ principal GenSurg with procedure datetime DuringEnc", { exact: true })).toBeVisible();
+    await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText("Expected outcome, per hospital stay (from the counts above): set aside");
+    await records.locator("summary").click();
     await expect(dialog.getByRole("table", { name: "Encounters" }).getByRole("cell", { name: "2026-09-02T06:00:00.000+00:00", exact: true })).toBeVisible();
-    await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText("Expected outcome, per hospital stay (from the counts above): 1 stay: 0 met, 1 left out, 0 not met");
-    await expect(caseButtons.first().locator(".fhirCaseOutcome, .fhir-case-outcome")).toHaveText("1 stay: 0 met, 1 left out, 0 not met");
 
     await dialog.getByRole("tab", { name: "Resources" }).click();
     await expect(dialog.locator(".fhirInventory h4, .fhir-inventory h4")).toHaveText(["Patient 1", "Encounter 1", "Procedure 1", "Claim 1", "Coverage 1", "Organization 1", "Practitioner 1"]);
@@ -76,22 +98,38 @@ for (const [edition, url] of [
     const detail = dialog.getByRole("article", { name: "Procedure/31285a8f-1076-43a5-8b99-2d1c33464bf4" });
     await expect(detail.getByRole("table", { name: "Codes" }).getByRole("cell", { name: "0F150D3", exact: true })).toBeVisible();
     await expect(detail.getByText("Raw JSON (as in the file)")).toBeVisible();
+    await expect(detail.locator("details.fhirRaw, details.fhir-raw")).not.toHaveAttribute("open", "");
+    await expect(detail.locator("pre")).toBeHidden();
     await detail.getByRole("button", { name: "Patient/b0932ba4-4dfc-43ad-aa67-fbaee9638d3b", exact: true }).click();
     await expect(dialog.getByRole("article", { name: "Patient/b0932ba4-4dfc-43ad-aa67-fbaee9638d3b" })).toBeVisible();
 
     // Two-stay cases are shown stay by stay (CMS108 counts hospital stays).
-    for (const [title, heading, counts, outcome] of [
-      ["TestMultipleOccur2inNum", "95 · NUMERPass TestMultipleOccur2inNum", ["2", "2", "0", "2"], "2 stays: 2 met, 0 left out, 0 not met"],
-      ["TestMultipleOccur1inExcl1inNum", "97 · NUMERPass TestMultipleOccur1inExcl1inNum", ["2", "2", "1", "1"], "2 stays: 1 met, 1 left out, 0 not met"],
+    for (const [title, heading, counts, outcome, headline] of [
+      ["TestMultipleOccur2inNum", "95 · NUMERPass TestMultipleOccur2inNum", ["2", "2", "0", "2"], "2 stays: 2 passed", "Test patient #95: 2 hospital stays. CMS's answer key says 2 passed."],
+      ["TestMultipleOccur1inExcl1inNum", "97 · NUMERPass TestMultipleOccur1inExcl1inNum", ["2", "2", "1", "1"], "2 stays: 1 passed, 1 set aside", "Test patient #97: 2 hospital stays. CMS's answer key says 1 passed and 1 was set aside."],
     ]) {
       await dialog.getByRole("searchbox", { name: "Search test cases" }).fill(title);
       await expect(caseButtons).toHaveCount(1);
-      await expect(caseButtons.first().locator(".fhirCaseOutcome, .fhir-case-outcome")).toHaveText(outcome);
+      await expect(caseButtons.first()).toHaveText(`${heading.split(" · ")[0]} · ${outcome} · ${heading.split(" · ")[1]}`);
       await caseButtons.first().click();
       await expect(dialog.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(top.locator("p").first()).toHaveText(headline);
+      // Choosing another case closes both sections again.
+      for (const box of [countsBox, records]) await expect(box).not.toHaveAttribute("open", "");
+      await countsBox.locator("summary").click();
       await expect(expected.locator("dl > div dd")).toHaveText(counts);
       await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText(`Expected outcome, per hospital stay (from the counts above): ${outcome}`);
     }
+
+    // A fact's record name opens the records on that record.
+    await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("INR30");
+    await caseButtons.first().click();
+    await expect(top.locator("p").first()).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+    await expect(facts.locator("li").last()).toHaveText(/^Test: 34714-6 \(LOINC\) · in code list: INR; result: 3 \{INR\}, 2026-11-01 Observation\/44df2e9f$/);
+    await facts.getByRole("button", { name: /^Open Observation\/44df2e9f/ }).click();
+    await expect(records).toHaveAttribute("open", "");
+    await expect(dialog.getByRole("article", { name: /^Observation\/44df2e9f/ })).toBeVisible();
+    await expect(dialog.getByRole("tab", { name: "Resource detail" })).toHaveAttribute("aria-selected", "true");
 
     const legend = dialog.locator("details.fhirPrefixLegend, details.fhir-prefix-legend");
     await expect(legend).toHaveCount(1);
@@ -118,6 +156,18 @@ for (const [edition, url] of [
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("tab")).toHaveText(["Settings", "Value sets", "Why 139 of 140", "Full VSAC access"]);
     await expect(dialog.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    // Each tab opens on one plain sentence; the full declarations sit under "Show details", closed.
+    await expect(dialog.locator(".cfgTop, .cfg-top")).toHaveText("How our run was set up: which engine, which year, which code lists.");
+    await expect(dialog.locator(":is(.cfgSummary, .cfg-summary) > div")).toHaveText([
+      "Enginefqm-execution 1.8.5",
+      "Yeareach test case's own period: 2026-01-01 to 2026-12-31 (140 of 140)",
+      "Code lists53 included, CMS's copies; 3 cut short",
+      "Result139 of 140 test cases match CMS's answer key",
+    ]);
+    const details = dialog.locator("details.cfgDetails, details.cfg-details");
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(dialog.getByRole("heading", { name: "Full VSAC expansions: not distributed" })).toBeHidden();
+    await details.locator("summary", { hasText: "Show details" }).click();
     for (const text of [
       "140 of 140 expected MeasureReports: 2026-01-01 to 2026-12-31",
       "53 value sets in valuesets/cms-cutoff-c55c7058/",
@@ -133,11 +183,15 @@ for (const [edition, url] of [
     await expect(dialog.locator("input[type=file], select")).toHaveCount(0);
 
     await dialog.getByRole("tab", { name: "Value sets" }).click();
+    await expect(dialog.locator(".cfgTop, .cfg-top")).toHaveText("The lists of medical codes the rules check against; 3 are cut short.");
     await expect(dialog.locator("input[type=file], select")).toHaveCount(0);
     await dialog.getByRole("textbox", { name: "Look up a code" }).fill("0F150D3");
     await dialog.getByRole("button", { name: "Look up", exact: true }).click();
     await expect(dialog.getByText("0F150D3 is not listed in any of the 53 included value sets.")).toBeVisible();
     await expect(dialog.getByText("General Surgery: not among the 1,000 codes this copy lists of 3,608; absence here does not show the code is outside the full value set.")).toBeVisible();
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(dialog.getByRole("table", { name: "Included value sets" })).toBeHidden();
+    await details.locator("summary", { hasText: "Show details" }).click();
     await dialog.getByRole("searchbox", { name: "Search value sets" }).fill("General Surgery");
     await expect(dialog.getByText("1 of 53 value sets", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("table", { name: "Included value sets" }).getByRole("row")).toHaveCount(2);
@@ -145,15 +199,22 @@ for (const [edition, url] of [
     await dialog.getByRole("tab", { name: "Why 139 of 140" }).click();
     await expect(dialog.getByText("ICD-10-PCS 0F150D3", { exact: false }).first()).toBeVisible();
     await dialog.getByRole("tab", { name: "Full VSAC access" }).click();
+    await expect(dialog.locator(".cfgTop, .cfg-top")).toHaveText("Why the full code lists aren't included, and how to get them.");
     await expect(dialog.getByText("dqm.vs.20251117.json", { exact: true }).first()).toBeVisible();
-    await expect(dialog.getByRole("cell", { name: "23eb88b3723c9eacf05d816d2b243bc058b2e04cb328996421bfcc9720eb978b" })).toBeVisible();
+    await expect(dialog.getByText("These expansions are excluded because this package is not authorized to redistribute them.", { exact: false }).first()).toBeVisible();
+    for (const label of ["File", "Release", "Access route", "License"]) await expect(dialog.locator(":is(.cfgBody, .cfg-body) section > dl > div > dt", { hasText: new RegExp(`^${label}$`) })).toBeVisible();
+    const sha = dialog.getByRole("cell", { name: "23eb88b3723c9eacf05d816d2b243bc058b2e04cb328996421bfcc9720eb978b" });
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(sha).toBeHidden();
+    await details.locator("summary", { hasText: "Show details" }).click();
+    await expect(sha).toBeVisible();
 
     await dialog.getByRole("tab", { name: "Why 139 of 140" }).click();
     await dialog.getByRole("button", { name: /^Open this case in FHIR DATA: Case 128/ }).click();
     const fhir = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(fhir.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
-    await expect(fhir.locator("[aria-current=true]")).toContainText("128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
+    await expect(fhir.locator("[aria-current=true]")).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(pageErrors).toEqual([]);
@@ -245,6 +306,7 @@ for (const [edition, url] of [
     await roles.getByRole("button", { name: "Open CONFIG → Value sets" }).click();
     const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
+    await config.locator("details.cfgDetails, details.cfg-details").locator("summary", { hasText: "Show details" }).click();
     await expect(config.getByRole("searchbox", { name: "Search value sets" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -349,7 +411,10 @@ for (const [edition, url] of [
     const fhir = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(story).toHaveCount(0);
-    await expect(fhir.locator("[aria-current=true]")).toContainText("114 · NUMERFail INR30");
+    await expect(fhir.locator("[aria-current=true]")).toHaveText("114 · did not pass · NUMERFail INR30");
+    // Arriving from the Story, the case reads in one sentence; the records stay closed.
+    await expect(fhir.getByRole("region", { name: "This test patient" }).locator("p").first()).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+    await expect(fhir.locator("details.fhirRecords, details.fhir-records")).not.toHaveAttribute("open", "");
     await closeAll();
 
     // The 28 list links to the 6 kinds of set-aside.
