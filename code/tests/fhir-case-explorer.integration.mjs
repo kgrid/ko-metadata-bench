@@ -123,3 +123,64 @@ test("a case file stored compressed reads exactly like a plain one", () => {
   const loadCompressed = X.loadCase(Object.keys(compressedFiles), (path) => compressedFiles[path], B0932);
   assert.deepEqual(loadCompressed, loadPlain);
 });
+
+const standaloneHtml = read("outputs/Knowledge-Object-Workbench.html");
+const standaloneFiles = literal(standaloneHtml, "overrides");
+installEmbeddedText(standaloneFiles, literal(standaloneHtml, "compressedTextOverrides"), inflateSync);
+const standalone108 = objectFiles(standaloneFiles, 1);
+const editions = {
+  server: cases,
+  standalone: X.listCases(standalone108.paths, standalone108.read, standalone108.read("test/cases/README.txt")),
+};
+
+test("all 140 expected outcomes, per stay, match each MeasureReport file's own counts in both editions", () => {
+  for (const [name, list] of Object.entries(editions)) {
+    assert.equal(list.length, 140, name);
+    const tally = new Map();
+    for (const item of list) {
+      // Re-read the counts straight from the MeasureReport file, independently of the module.
+      const folder = cms108.paths.filter((path) => path.startsWith(`test/cases/${item.id}/`));
+      const report = folder.map((path) => JSON.parse(cms108.read(path))).find((resource) => resource.resourceType === "MeasureReport");
+      const raw = Object.fromEntries(report.group[0].population.map((population) => [population.code.coding[0].code, population.count]));
+      const [ip, d, dx, n] = ["initial-population", "denominator", "denominator-exclusion", "numerator"].map((code) => raw[code]);
+      const expected = ip === 0 ? "not in the measure" : `${ip} stay${ip === 1 ? "" : "s"}: ${n} met, ${dx} left out, ${d - dx - n} not met`;
+      assert.equal(item.outcome?.text, expected, `${name} case ${item.number}`);
+      tally.set(item.outcome.text, (tally.get(item.outcome.text) ?? 0) + 1);
+    }
+    assert.deepEqual(Object.fromEntries([...tally].sort()), {
+      "1 stay: 0 met, 0 left out, 1 not met": 28,
+      "1 stay: 0 met, 1 left out, 0 not met": 27,
+      "1 stay: 1 met, 0 left out, 0 not met": 73,
+      "2 stays: 0 met, 0 left out, 2 not met": 2,
+      "2 stays: 1 met, 0 left out, 1 not met": 1,
+      "2 stays: 1 met, 1 left out, 0 not met": 1,
+      "2 stays: 2 met, 0 left out, 0 not met": 1,
+      "not in the measure": 7,
+    }, name);
+    const byNumber = (number) => list.find((item) => item.number === number);
+    assert.equal(byNumber(95).outcome.text, "2 stays: 2 met, 0 left out, 0 not met");
+    assert.equal(byNumber(96).outcome.text, "2 stays: 1 met, 0 left out, 1 not met");
+    assert.equal(byNumber(97).outcome.text, "2 stays: 1 met, 1 left out, 0 not met");
+    assert.equal(byNumber(125).outcome.text, "2 stays: 0 met, 0 left out, 2 not met");
+    assert.equal(byNumber(126).outcome.text, "2 stays: 0 met, 0 left out, 2 not met");
+  }
+  assert.deepEqual(editions.standalone, editions.server);
+});
+
+test("prefix legend: every CMS108 prefix agrees with its counts; quotes are the KO's own lines 20 and 26", () => {
+  for (const [name, list] of Object.entries(editions)) {
+    const ed = name === "server" ? cms108 : standalone108;
+    const legend = X.prefixLegend(list, ed.read(X.PREFIX_NOTEBOOK));
+    assert.ok(legend, `${name}: legend shown`);
+    assert.deepEqual(legend.rows.map((row) => [row.prefix, row.label, row.cases]), [
+      ["IPPass", "Initial Population", 3], ["IPFail", "Initial Population", 7],
+      ["DENEXPass", "Denominator Exclusions", 26], ["DENXPass", "Denominator Exclusions", 1], ["DENEXFail", "Denominator Exclusions", 12],
+      ["NUMERPass", "Numerator", 76], ["NUMERFail", "Numerator", 15],
+    ], name);
+    assert.equal(legend.rows.reduce((sum, row) => sum + row.cases, 0), 140);
+    const lines = ed.read(X.PREFIX_NOTEBOOK).split("\n");
+    assert.deepEqual(legend.quotes.map((quote) => quote.cite), [`${X.PREFIX_NOTEBOOK}:20`, `${X.PREFIX_NOTEBOOK}:26`]);
+    for (const quote of legend.quotes) assert.ok(lines[Number(quote.cite.split(":").at(-1)) - 1].includes(quote.text), `${quote.cite} holds the quoted text`);
+    assert.equal(list.find((item) => item.number === 128).title.split(" ")[0], "DENXPass", "CMS's own spelling is kept");
+  }
+});

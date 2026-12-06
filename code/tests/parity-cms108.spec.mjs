@@ -66,6 +66,8 @@ for (const [edition, url] of [
     await expect(dialog.getByRole("heading", { name: "CMS test description (as written)" })).toBeVisible();
     await expect(dialog.getByText("SCIP_ principal GenSurg with procedure datetime DuringEnc", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("table", { name: "Encounters" }).getByRole("cell", { name: "2026-09-02T06:00:00.000+00:00", exact: true })).toBeVisible();
+    await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText("Expected outcome, per hospital stay (from the counts above): 1 stay: 0 met, 1 left out, 0 not met");
+    await expect(caseButtons.first().locator(".fhirCaseOutcome, .fhir-case-outcome")).toHaveText("1 stay: 0 met, 1 left out, 0 not met");
 
     await dialog.getByRole("tab", { name: "Resources" }).click();
     await expect(dialog.locator(".fhirInventory h4, .fhir-inventory h4")).toHaveText(["Patient 1", "Encounter 1", "Procedure 1", "Claim 1", "Coverage 1", "Organization 1", "Practitioner 1"]);
@@ -76,6 +78,30 @@ for (const [edition, url] of [
     await expect(detail.getByText("Raw JSON (as in the file)")).toBeVisible();
     await detail.getByRole("button", { name: "Patient/b0932ba4-4dfc-43ad-aa67-fbaee9638d3b", exact: true }).click();
     await expect(dialog.getByRole("article", { name: "Patient/b0932ba4-4dfc-43ad-aa67-fbaee9638d3b" })).toBeVisible();
+
+    // Two-stay cases are shown stay by stay (CMS108 counts hospital stays).
+    for (const [title, heading, counts, outcome] of [
+      ["TestMultipleOccur2inNum", "95 · NUMERPass TestMultipleOccur2inNum", ["2", "2", "0", "2"], "2 stays: 2 met, 0 left out, 0 not met"],
+      ["TestMultipleOccur1inExcl1inNum", "97 · NUMERPass TestMultipleOccur1inExcl1inNum", ["2", "2", "1", "1"], "2 stays: 1 met, 1 left out, 0 not met"],
+    ]) {
+      await dialog.getByRole("searchbox", { name: "Search test cases" }).fill(title);
+      await expect(caseButtons).toHaveCount(1);
+      await expect(caseButtons.first().locator(".fhirCaseOutcome, .fhir-case-outcome")).toHaveText(outcome);
+      await caseButtons.first().click();
+      await expect(dialog.getByRole("heading", { name: heading })).toBeVisible();
+      await expect(expected.locator("dl > div dd")).toHaveText(counts);
+      await expect(expected.locator(".fhirOutcome, .fhir-outcome")).toHaveText(`Expected outcome, per hospital stay (from the counts above): ${outcome}`);
+    }
+
+    const legend = dialog.locator("details.fhirPrefixLegend, details.fhir-prefix-legend");
+    await expect(legend).toHaveCount(1);
+    await expect(legend).not.toHaveAttribute("open", "");
+    await legend.getByText("What the title prefixes mean", { exact: true }).click();
+    await expect(legend.getByText("A prefix names the population a case tests. \u201cPass\u201d means the case expects its stay to be counted in that population; \u201cFail\u201d means it expects it not to be. \u201cPass\u201d does not mean the care standard was met.", { exact: true })).toBeVisible();
+    await expect(legend.locator("tbody tr")).toHaveText([/^IPPassInitial Population3$/, /^IPFailInitial Population7$/, /^DENEXPassDenominator Exclusions26$/, /^DENXPassDenominator Exclusions1$/, /^DENEXFailDenominator Exclusions12$/, /^NUMERPassNumerator76$/, /^NUMERFailNumerator15$/]);
+    await expect(legend.locator("cite")).toHaveText(["auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md:20", "auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md:26"]);
+    await expect(legend.locator("blockquote").first()).toContainText("which says which population a case is about but not which part of it.");
+    await expect(legend.locator("blockquote").nth(1)).toContainText("\"In\" means the case expects the stay to be counted in that population");
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -149,6 +175,14 @@ for (const [edition, url] of [
       await expect(article.locator(".knowledgeRoleLabel, .knowledge-role-label")).toHaveText(label);
       await expect(article.locator(".knowledgeRoleSentence, .knowledge-role-sentence")).toBeVisible();
     }
+    await expect(roles.getByRole("button", { name: "Open the 6 exclusions", exact: true })).toBeVisible();
+    await expect(roles.getByRole("button", { name: "Open walkthrough and CQL" })).toHaveCount(0);
+    const sources = roles.getByRole("button", { name: "Show sources", exact: true });
+    await expect(sources).toHaveAttribute("aria-pressed", "false");
+    const tjcSentence = roles.getByRole("article", { name: "TJCOverall role" }).locator(".knowledgeRoleSentence, .knowledge-role-sentence");
+    await expect(tjcSentence).toHaveText("Supplies one date rule CMS108 uses: the window made of a given day and the day after it.", { useInnerText: true });
+    await expect(roles.locator(".rolesSource, .roles-source").first()).toBeHidden();
+    await expect(tjcSentence.getByRole("button", { name: "TJC:55-56", exact: true })).toBeHidden();
     const sde = roles.getByRole("article", { name: "SupplementalDataElements role" });
     await expect(sde).toContainText("Used by a population");
     await expect(sde).toContainText("Computed by the CLI");
@@ -194,12 +228,106 @@ for (const [edition, url] of [
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
 
+    // Switch sources on before clicking a citation; the citation opens its own lines.
+    await sources.click();
+    await expect(sources).toHaveAttribute("aria-pressed", "true");
+    await expect(tjcSentence).toHaveText("Supplies one date rule CMS108 uses: the window made of a given day and the day after it. TJC:55-56", { useInnerText: true });
+    await expect(tjc.locator("th", { hasText: "Defined at" })).toBeVisible();
+    await tjcSentence.getByRole("button", { name: "TJC:55-56", exact: true }).click();
+    const cited = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" }).getByRole("region", { name: "Cited lines: src/cql/TJCOverall.cql:55-56" });
+    await expect(cited.locator("[data-line].rolesHighlight, [data-line].roles-highlight")).toHaveCount(2);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await sources.click();
+    await expect(sources).toHaveAttribute("aria-pressed", "false");
+    await expect(tjcSentence.getByRole("button", { name: "TJC:55-56", exact: true })).toBeHidden();
+
     await roles.getByRole("button", { name: "Open CONFIG → Value sets" }).click();
     const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
     await expect(config.getByRole("searchbox", { name: "Search value sets" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test(`${edition} Start here shows CMS108 as one row of steps, each part opening its detail`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const story = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Story" });
+    const openStory = async () => {
+      await page.goto(url);
+      await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+      await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
+      await expect(story).toBeVisible();
+    };
+    const steps = story.getByRole("list", { name: "From test patients to the rate" });
+    const closeAll = async () => { await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); };
+
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    const headerButtons = page.locator(".koObjectShade > summary .koShadeGraphic, .ko-object-shade > summary .ko-shade-graphic");
+    await expect(headerButtons.first()).toHaveText(/^start here$/i);
+    const fill = (locator) => locator.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
+    expect(await fill(page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }))).toBe("rgb(255, 255, 255)");
+
+    await openStory();
+    await expect(story.getByText("Of hospital patients who needed blood-clot prevention, how many got it?", { exact: true })).toBeVisible();
+    await expect(steps.locator(":scope > li strong")).toHaveText(["140", "138", "− 28", "110", "77", "= 70%"]);
+    await expect(steps.locator(":scope > li :is(.storyStepCard, .story-step-card) span")).toHaveText(["test patients", "hospital stays", "excused", "needed prevention", "got it"]);
+    await expect(steps.locator(".storyNote, .story-note")).toHaveText(["7 aren't in the measure; 5 have two stays", "or a documented reason it wasn't needed or given", "77 of 110"]);
+    await expect(story.locator(".storyLine, .story-line")).toHaveText([
+      "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.",
+      "We ran the rules ourselves: same answer for 139 of 140 patients. Why one differs",
+    ]);
+    await expect(story.getByText("These are test patients, so 70% says nothing about real care.", { exact: true })).toBeVisible();
+    await expect(story.locator(".storyBox, .story-box, table")).toHaveCount(0);
+    await expect(story.getByText(/full VSAC/)).toHaveCount(0);
+    expect(await story.innerText()).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis/);
+    // Clickable: 140, 28, 110, 77 and the two links; 138 and the rate are not.
+    await expect(steps.getByRole("button")).toHaveText(["140test patients", "− 28excused", "110needed prevention", "77got it"]);
+    const tops = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
+    expect(new Set(tops).size, `one row: ${tops}`).toBe(1);
+
+    await steps.getByRole("button", { name: "140 test patients. Open the test patients", exact: true }).click();
+    await expect(story).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" })).toBeVisible();
+    await closeAll();
+
+    await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
+    await steps.getByRole("button", { name: "28 excused. Open the 6 exclusions", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" }).getByRole("navigation", { name: "Walkthrough" })).toBeVisible();
+    await closeAll();
+
+    await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
+    await story.getByRole("button", { name: "Why one differs", exact: true }).click();
+    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    await expect(config.getByRole("tab", { name: "Why 139 of 140" })).toHaveAttribute("aria-selected", "true");
+    await closeAll();
+    await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO evaluation configuration", exact: true }).click();
+    await expect(config.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    await closeAll();
+
+    // 110, 77 and the rules line each open the K view with CMS108's card open.
+    const card = page.locator("details").filter({ has: page.getByText("VTE Prophylaxis DQM KO", { exact: true }) }).first();
+    for (const open of [
+      () => steps.getByRole("button", { name: "110 needed prevention. Open the rules", exact: true }).click(),
+      () => steps.getByRole("button", { name: "77 got it. Open the rules", exact: true }).click(),
+      () => story.getByRole("button", { name: "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.", exact: true }).click(),
+    ]) {
+      await openStory();
+      await open();
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "K exercise", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(card.getByRole("region", { name: "Role in the measure" })).toBeVisible();
+    }
+
+    // Narrow screens: the same steps as a vertical list.
+    await page.setViewportSize({ width: 600, height: 1000 });
+    await openStory();
+    const stacked = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
+    expect(stacked.every((top, index) => index === 0 || top > stacked[index - 1]), `stacked: ${stacked}`).toBe(true);
     expect(pageErrors).toEqual([]);
   });
 }

@@ -1783,6 +1783,17 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .fhirExpected dt { color: #6e6e73; font-size: 12px; }
 .fhirExpected dd { margin: 0; font-size: 16px; font-weight: 700; }
 .fhirExpected p { margin: 8px 0 0; color: #6e6e73; font-size: 11px; }
+.fhirExpected p.fhirOutcome { color: #1d1d1f; font-size: 13px; }
+.fhirCasePicker li button .fhirCaseOutcome { color: #3a3a3c; font-size: 11px; }
+.fhirCasePicker li button.active .fhirCaseOutcome { color: #fff; }
+.fhirPrefixLegend { flex: 0 1 auto; max-height: 45%; overflow: auto; border-top: 1px solid #d2d2d7; padding-top: 6px; font-size: 11px; color: #3a3a3c; }
+.fhirPrefixLegend summary { cursor: pointer; font-size: 12px; font-weight: 650; color: #1d1d1f; }
+.fhirPrefixLegend p { margin: 6px 0; line-height: 1.4; }
+.fhirPrefixLegend .fhirTable { font-size: 11px; }
+.fhirPrefixLegend h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 650; }
+.fhirPrefixLegend blockquote { margin: 4px 0 8px; padding-left: 8px; border-left: 2px solid #c7c7cc; }
+.fhirPrefixLegend blockquote p { margin: 0 0 2px; }
+.fhirPrefixLegend cite { color: #6e6e73; font-style: normal; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; word-break: break-all; }
 .fhirTabs { display: flex; gap: 6px; margin: 6px 0 10px; border-bottom: 1px solid #d2d2d7; }
 .fhirTabs button { padding: 7px 12px; border: 0; border-bottom: 2px solid transparent; background: none; color: #3a3a3c; font: inherit; font-size: 13px; cursor: pointer; }
 .fhirTabs button[aria-selected="true"] { border-bottom-color: #1d1d1f; color: #1d1d1f; font-weight: 650; }
@@ -2226,6 +2237,9 @@ textarea:focus { outline-offset: -3px; }
 .knowledgeRolesNote code, .knowledgeRoleOther code { overflow-wrap: anywhere; font-size: 10px; }
 .knowledgeRolesWalk, .knowledgeRoleSee { padding: 3px 9px; border: 1px solid #8e8e93; border-radius: 999px; background: #fff; color: #3a3a3c; font-size: 10px; font-weight: 650; cursor: pointer; }
 .knowledgeRolesWalk:hover, .knowledgeRoleSee:hover { background: #f5f1f8; }
+.knowledgeRolesActions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.knowledgeRolesSources[aria-pressed="true"] { border-color: #42265e; background: #42265e; color: #fff; }
+.knowledgeRoles:not(.showSources) .rolesSource, .knowledgeRoles:not(.showSources) .rolesSourceCol { display: none; }
 .knowledgeRoleList { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .knowledgeRoleCard { min-width: 0; padding: 8px 10px; border: 1px solid #d2d2d7; border-radius: 8px; background: #fff; overflow-wrap: anywhere; }
 .knowledgeRoleCard > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
@@ -2276,4 +2290,34 @@ textarea:focus { outline-offset: -3px; }
   .rolesWalk { border-right: 0; border-bottom: 1px solid #d2d2d7; overflow: visible; }
   .rolesLines { overflow: visible; }
   .knowledgeRoleStatus > div { grid-template-columns: 1fr; gap: 0; }
+}
+
+/* "Start here" story (ko-story-view.tsx): one question, one row of steps (a vertical list on narrow screens), two links, one caution. */
+.koObjectShade > summary .koShadeGraphic.koShadeStory { border-color: #1d1d1f; background: #1d1d1f; color: #fff; }
+.koObjectShade > summary .koShadeGraphic.koShadeStory:hover { border-color: #3a3a3c; background: #3a3a3c; }
+.storyBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 20px; padding: 32px 24px; max-width: 1180px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.storyQuestion { margin: 0; color: #1d1d1f; font-size: 28px; font-weight: 700; line-height: 1.25; }
+.storySteps { display: flex; align-items: flex-start; margin: 0; padding: 0; list-style: none; }
+.storyStep { flex: 1 1 0; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
+.storyStep::before { content: "\2192" / ""; grid-column: 1; grid-row: 1; align-self: center; padding-left: 8px; color: #8e8e93; font-size: 24px; }
+.storyStep:first-child { column-gap: 0; }
+.storyStep:first-child::before { content: none; }
+.storyStep > * { grid-column: 2; }
+.storyStepCard { box-sizing: border-box; width: 100%; min-height: 92px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px; border: 1px solid #d2d2d7; border-radius: 12px; background: #fff; color: #1d1d1f; font: inherit; text-align: left; }
+button.storyStepCard { cursor: pointer; }
+button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #1d1d1f; }
+.storyStepCard strong { font-size: 34px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.storyStepCard span { color: #3a3a3c; font-size: 14px; line-height: 1.3; }
+.storyStep-rate .storyStepCard { justify-content: center; border-color: transparent; background: none; }
+.storyStep-rate .storyStepCard strong { font-size: 44px; }
+.storyNote { grid-row: 2; margin-top: 6px; color: #6e6e73; font-size: 12px; line-height: 1.35; }
+.storyLine { margin: 0; color: #1d1d1f; font-size: 15px; line-height: 1.5; }
+.storyLink { padding: 0; border: 0; background: none; color: #0058b0; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.storyCaution { margin: 0; color: #3a3a3c; font-size: 14px; }
+@media (max-width: 860px) {
+  .storySteps { flex-direction: column; align-items: stretch; gap: 4px; }
+  .storyStep, .storyStep:first-child { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
+  .storyStep::before { content: "\2193" / ""; grid-column: 1; grid-row: auto; justify-self: start; padding: 0 0 4px 16px; }
+  .storyStep > * { grid-column: 1; }
+  .storyNote { grid-row: auto; }
 }

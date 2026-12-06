@@ -4,7 +4,7 @@
 // All logic and wording come from ko-roles.js, which the standalone edition shares through a synced copy.
 // Every statement is the KO's own (library-roles.json) or the KO's own file lines.
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { buildRolesModel, callsText, lineRangeText, ROLE_LABELS as L, segmentCitations, targetView } from "./ko-roles.js";
+import { asideSegments, buildRolesModel, callsText, lineRangeText, ROLE_LABELS as L, targetView, walkthroughButtonText } from "./ko-roles.js";
 
 type Citation = { ref: string; short: string; file: string; from: number; to: number };
 type Definition = { name: string; plainMeaning: string; definedAt: Citation | null; calls: number[]; via: Citation | null; how: string; kind: string };
@@ -31,35 +31,42 @@ type Read = (path: string) => string | undefined;
 
 export const rolesModelFor = (paths: string[], read: Read) => buildRolesModel(paths, read) as RolesModel | null;
 
+type Segment = { text: string; citation?: Citation };
+type AsideSegment = Segment | { aside: { open: string; parts: Segment[]; close: string } };
+
+// Citation-only parentheticals are wrapped in .rolesSource, which the section hides until "Show sources" is on.
 function Statement({ text, files, onSelect }: { text: string; files: Record<string, string>; onSelect: (target: RolesTarget) => void }) {
-  const segments = segmentCitations(text, files) as Array<{ text: string; citation?: Citation }>;
-  return <>{segments.map((segment, index) => segment.citation
+  const part = (segment: Segment, index: number) => segment.citation
     ? <button key={index} type="button" className="rolesCite" title={lineRangeText(segment.citation)} onClick={() => onSelect({ kind: "citation", citation: segment.citation! })}>{segment.text}</button>
-    : <Fragment key={index}>{segment.text}</Fragment>)}</>;
+    : <Fragment key={index}>{segment.text}</Fragment>;
+  return <>{(asideSegments(text, files) as AsideSegment[]).map((segment, index) => "aside" in segment
+    ? <span key={index} className="rolesSource">{segment.aside.open}{segment.aside.parts.map(part)}{segment.aside.close}</span>
+    : part(segment, index))}</>;
 }
 
 export function KoRolesSection({ model, configAvailable, onSelect, onOpenWalkthrough, onOpenConfig }: {
   model: RolesModel; configAvailable: boolean; onSelect: (target: RolesTarget) => void; onOpenWalkthrough: () => void; onOpenConfig: () => void;
 }) {
+  const [showSources, setShowSources] = useState(false);
   const say = (text: string) => <Statement text={text} files={model.files} onSelect={onSelect} />;
   const cite = (citation: Citation | null) => citation ? <button type="button" className="rolesCite" title={lineRangeText(citation)} onClick={() => onSelect({ kind: "citation", citation })}>{citation.ref}</button> : <span>not declared</span>;
-  return <section className="knowledgeRoles" aria-label={L.section}>
-    <header className="knowledgeRolesHead"><h3>{L.section}</h3><button type="button" className="knowledgeRolesWalk" onClick={onOpenWalkthrough}>{L.openWalkthrough}</button></header>
+  return <section className={`knowledgeRoles${showSources ? " showSources" : ""}`} aria-label={L.section}>
+    <header className="knowledgeRolesHead"><h3>{L.section}</h3><span className="knowledgeRolesActions"><button type="button" className="knowledgeRolesWalk knowledgeRolesSources" aria-pressed={showSources} onClick={() => setShowSources((value) => !value)}>{L.showSources}</button><button type="button" className="knowledgeRolesWalk" onClick={onOpenWalkthrough}>{walkthroughButtonText(model)}</button></span></header>
     <p className="knowledgeRolesNote">{L.sectionNote} <small>{L.sourceFile}: <code>{model.file}</code></small></p>
     <ol className="knowledgeRoleList">{model.libraries.map((library) => <li key={library.library}><article className="knowledgeRoleCard" aria-label={`${library.library} role`}>
       <header><strong className="knowledgeRoleLabel">{library.roleLabel}</strong><span>{library.library} {library.version}</span><small>{library.element ? library.element.title : L.noElement}</small></header>
       {library.roleLabelNote && <p className="knowledgeRoleLabelNote">{say(library.roleLabelNote)}</p>}
-      <p className="knowledgeRoleSentence">{library.roleSentence} {library.roleSentenceSources.map((citation, index) => <Fragment key={index}>{cite(citation)} </Fragment>)}</p>
+      <p className="knowledgeRoleSentence">{library.roleSentence}<span className="rolesSource"> {library.roleSentenceSources.map((citation, index) => <Fragment key={index}>{cite(citation)} </Fragment>)}</span></p>
       <dl className="knowledgeRoleStatus">{library.status.map((item) => <div key={item.key}><dt>{item.label}</dt><dd>{say(item.value)}</dd></div>)}</dl>
       <details className="knowledgeRoleMore"><summary>{L.whyIncluded}</summary><ul>{library.whyIncluded.map((item, index) => <li key={index}>{say(item)}</li>)}</ul>
         {library.notUsedHere.length > 0 && <><h4>{L.notUsedHere}</h4><ul>{library.notUsedHere.map((item, index) => <li key={index}>{say(item)}</li>)}</ul></>}</details>
-      {library.populations.length > 0 && <details className="knowledgeRoleMore"><summary>{L.populations}</summary><table className="knowledgeRoleTable"><thead><tr><th>Population</th><th>Plain meaning</th><th>{L.definedAt}</th><th /></tr></thead>
-        <tbody>{library.populations.map((population, index) => <tr key={population.name}><td>{population.name}</td><td>{say(population.plain)}</td><td>{cite(population.definedAt)}</td><td><button type="button" className="knowledgeRoleSee" onClick={() => onSelect({ kind: "population", library: library.index, population: index })}>{L.whereSee}</button></td></tr>)}</tbody></table></details>}
+      {library.populations.length > 0 && <details className="knowledgeRoleMore"><summary>{L.populations}</summary><table className="knowledgeRoleTable"><thead><tr><th>Population</th><th>Plain meaning</th><th className="rolesSourceCol">{L.definedAt}</th><th /></tr></thead>
+        <tbody>{library.populations.map((population, index) => <tr key={population.name}><td>{population.name}</td><td>{say(population.plain)}</td><td className="rolesSourceCol">{cite(population.definedAt)}</td><td><button type="button" className="knowledgeRoleSee" onClick={() => onSelect({ kind: "population", library: library.index, population: index })}>{L.whereSee}</button></td></tr>)}</tbody></table></details>}
       {library.definitions.length > 0 && <details className="knowledgeRoleMore"><summary>{L.definitions}</summary>
         {library.translatorOnly && <p className="knowledgeRoleTranslator">{L.translatorNote}</p>}
-        <table className="knowledgeRoleTable"><thead><tr><th>Definition</th><th>Plain meaning</th><th>{L.calledAt}</th><th>{L.definedAt}</th><th /></tr></thead>
+        <table className="knowledgeRoleTable"><thead><tr><th>Definition</th><th>Plain meaning</th><th className="rolesSourceCol">{L.calledAt}</th><th className="rolesSourceCol">{L.definedAt}</th><th /></tr></thead>
           <tbody>{library.definitions.map((definition, index) => <tr key={`${definition.name}-${index}`}><td>{definition.name}</td><td>{say(definition.plainMeaning)}</td>
-            <td>{definition.via ? <>{L.usedVia} {cite(definition.via)}</> : <>main: {callsText(definition)}</>}</td><td>{cite(definition.definedAt)}</td>
+            <td className="rolesSourceCol">{definition.via ? <>{L.usedVia} {cite(definition.via)}</> : <>main: {callsText(definition)}</>}</td><td className="rolesSourceCol">{cite(definition.definedAt)}</td>
             <td><button type="button" className="knowledgeRoleSee" onClick={() => onSelect({ kind: "definition", library: library.index, definition: index })}>{L.whereSee}</button></td></tr>)}</tbody></table></details>}
     </article></li>)}</ol>
     {model.others.map((other) => <article key={other.id} className="knowledgeRoleCard knowledgeRoleOther" aria-label={`${other.title} role`}>

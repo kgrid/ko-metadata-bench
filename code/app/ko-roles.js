@@ -13,7 +13,7 @@ export const ROLE_LABELS = Object.freeze({
   notUsedHere: "Defined there but not used here",
   howChecked: "How these roles were checked",
   whereSee: "Where can I see that?",
-  openWalkthrough: "Open walkthrough and CQL",
+  openWalkthrough: "Open the exclusions",
   dialogKicker: "Role in the measure",
   walkthrough: "Walkthrough",
   linesHeading: "Lines",
@@ -32,6 +32,7 @@ export const ROLE_LABELS = Object.freeze({
   noElement: "No matching knowledge element in metadata.json.",
   sourceFile: "Source",
   close: "Close role in the measure",
+  showSources: "Show sources",
 });
 
 // The KO's status keys, labelled as written; values are always shown exactly as declared.
@@ -84,6 +85,31 @@ export function segmentCitations(statement, files) {
   }
   if (last < value.length) segments.push({ text: value.slice(last) });
   return segments;
+}
+
+// The same segments, with each parenthetical that holds only citations (" (main:90)", " (main:90; CQMC:446-449)")
+// folded into one { aside } segment, so a view can hide it without leaving "()" behind. Citations that are part of
+// a sentence's wording ("reach it through main:93 and main:128") are left as they are: hiding them would change
+// what the knowledge object says.
+export function asideSegments(statement, files) {
+  const segments = segmentCitations(statement, files);
+  const out = [];
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+    const previous = out[out.length - 1];
+    if (!segment.citation || !previous || previous.citation || previous.aside || !/\($/.test(previous.text)) { out.push(segment); continue; }
+    let end = index;
+    while (segments[end + 2]?.citation && /^(, ?|; )$/.test(segments[end + 1]?.text ?? "")) end += 2;
+    const after = segments[end + 1];
+    if (!after || after.citation || !after.text.startsWith(")")) { out.push(segment); continue; }
+    const open = previous.text.endsWith(" (") ? " (" : "(";
+    previous.text = previous.text.slice(0, -open.length);
+    if (!previous.text) out.pop();
+    out.push({ aside: { open, parts: segments.slice(index, end + 1), close: ")" } });
+    segments[end + 1] = { text: after.text.slice(1) };
+    index = end;
+  }
+  return out.filter((segment) => segment.aside || segment.citation || segment.text);
 }
 
 export const citationsIn = (statement, files) => segmentCitations(statement, files).filter((segment) => segment.citation).map((segment) => segment.citation);
@@ -276,5 +302,7 @@ export function targetView(model, read, target) {
   };
 }
 
+// The walkthrough button says what it opens: the number of exclusions the KO's walkthrough lists.
+export const walkthroughButtonText = (model) => model?.walkthrough?.exclusions?.length ? `Open the ${model.walkthrough.exclusions.length} exclusions` : ROLE_LABELS.openWalkthrough;
 export const callsText = (definition) => definition.calls.length ? definition.calls.join(", ") : "—";
 export const lineRangeText = (citation) => citation ? (citation.from === citation.to ? `${citation.file}:${citation.from}` : `${citation.file}:${citation.from}-${citation.to}`) : "not declared";

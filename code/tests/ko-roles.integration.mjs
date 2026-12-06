@@ -160,3 +160,15 @@ test("nothing shown says a library was evaluated or run", () => {
     }
   }
 });
+
+test("Show sources: on the KO's own text, hiding the asides leaves no empty brackets, and each aside rebuilds exactly", () => {
+  let asides = 0;
+  for (const text of new Set(strings(roles))) {
+    const segments = K.asideSegments(text, roles.files);
+    assert.equal(segments.map((segment) => segment.aside ? segment.aside.open + segment.aside.parts.map((part) => part.text).join("") + segment.aside.close : segment.text).join(""), text);
+    assert.doesNotMatch(segments.map((segment) => segment.aside ? "" : segment.text).join(""), /\(\s*\)|\(\s*[;,]|[;,]\s*\)/, text);
+    for (const segment of segments) if (segment.aside) for (const part of segment.aside.parts) if (part.citation) assert.ok(lines(editions.server, part.citation.file), part.text);
+    asides += segments.filter((segment) => segment.aside).length;
+  }
+  assert.ok(asides >= 70, `found ${asides} citation-only asides`);
+});

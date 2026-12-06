@@ -70,3 +70,54 @@ test("the standalone carries the same module and the same wording as the server 
     assert.ok(standalone.includes(standaloneText), `standalone includes ${standaloneText}`);
   }
 });
+
+const counts = (ip, d, dx, n) => [["initial-population", ip], ["denominator", d], ["denominator-exclusion", dx], ["numerator", n]].map(([code, count]) => ({ code, label: code, count }));
+
+test("expected outcome: per hospital stay, computed only from the expected counts", () => {
+  assert.equal(X.expectedOutcome(counts(0, 0, 0, 0)).text, "not in the measure");
+  assert.equal(X.expectedOutcome(counts(1, 1, 0, 1)).text, "1 stay: 1 met, 0 left out, 0 not met");
+  assert.equal(X.expectedOutcome(counts(1, 1, 1, 0)).text, "1 stay: 0 met, 1 left out, 0 not met");
+  assert.equal(X.expectedOutcome(counts(1, 1, 0, 0)).text, "1 stay: 0 met, 0 left out, 1 not met");
+  assert.equal(X.expectedOutcome(counts(2, 2, 0, 2)).text, "2 stays: 2 met, 0 left out, 0 not met");
+  assert.equal(X.expectedOutcome(counts(2, 2, 1, 1)).text, "2 stays: 1 met, 1 left out, 0 not met");
+  assert.deepEqual(X.expectedOutcome(counts(2, 2, 0, 0)), { stays: 2, met: 0, leftOut: 0, notMet: 2, text: "2 stays: 0 met, 0 left out, 2 not met" });
+  // Nothing is guessed: missing or inconsistent counts give no outcome.
+  for (const bad of [counts(1, 1, 0, null), counts(1, 1, 0, 1.5), counts(1, 1, 0, -1), counts(0, 1, 0, 0), counts(2, 1, 0, 1), counts(1, 1, 1, 1), []]) assert.equal(X.expectedOutcome(bad), null);
+});
+
+const notebook = ["# Notebook", "", "**One part is my judgment, not CMS's data:** which part. CMS's files only give the series (for example \"NUMERPass\"), which says which population a case is about but not which part of it.", "", "\"In\" means the case expects the stay to be counted in that population, \"out\" means it expects it not to be. Having both shows the rule is tested from both sides."].join("\n");
+const item = (title, populations) => ({ id: title, number: 1, title, description: "", resourceCount: 1, populations, outcome: X.expectedOutcome(populations) });
+
+test("title prefixes: the legend appears only when every case's prefix agrees with its counts and the KO's lines can be quoted", () => {
+  assert.deepEqual(X.titlePrefix("DENXPass SCIPGenSurgRank1Pro"), { prefix: "DENXPass", code: "denominator-exclusion", pass: true });
+  assert.deepEqual(X.titlePrefix("IPFail Age"), { prefix: "IPFail", code: "initial-population", pass: false });
+  assert.equal(X.titlePrefix("IPPassed"), null);
+  assert.equal(X.titlePrefix("Something else"), null);
+  const good = [item("IPPass A", counts(1, 1, 0, 0)), item("IPFail B", counts(0, 0, 0, 0)), item("DENEXPass C", counts(1, 1, 1, 0)), item("DENEXFail D", counts(1, 1, 0, 0)), item("NUMERPass E", counts(2, 2, 1, 1)), item("NUMERFail F", counts(1, 1, 0, 0))];
+  const legend = X.prefixLegend(good, notebook);
+  assert.deepEqual(legend.rows.map((row) => [row.prefix, row.label, row.cases]), [["IPPass", "Initial Population", 1], ["IPFail", "Initial Population", 1], ["DENEXPass", "Denominator Exclusions", 1], ["DENEXFail", "Denominator Exclusions", 1], ["NUMERPass", "Numerator", 1], ["NUMERFail", "Numerator", 1]]);
+  assert.deepEqual(legend.quotes, [
+    { text: "CMS's files only give the series (for example \"NUMERPass\"), which says which population a case is about but not which part of it.", cite: `${X.PREFIX_NOTEBOOK}:3` },
+    { text: "\"In\" means the case expects the stay to be counted in that population, \"out\" means it expects it not to be. Having both shows the rule is tested from both sides.", cite: `${X.PREFIX_NOTEBOOK}:5` },
+  ]);
+  // Any disagreement, unknown prefix, missing count or missing KO wording hides the legend.
+  assert.equal(X.prefixLegend([...good, item("NUMERPass G", counts(1, 1, 0, 0))], notebook), null);
+  assert.equal(X.prefixLegend([...good, item("IPFail H", counts(1, 1, 0, 0))], notebook), null);
+  assert.equal(X.prefixLegend([...good, item("Other I", counts(1, 1, 0, 0))], notebook), null);
+  assert.equal(X.prefixLegend([...good, item("NUMERPass J", counts(1, 1, 0, null))], notebook), null);
+  assert.equal(X.prefixLegend(good, notebook.replace("which says which population a case is about", "which says something")), null);
+  assert.equal(X.prefixLegend(good, notebook.replace("\"In\" means", "In means")), null);
+  assert.equal(X.prefixLegend(good, undefined), null);
+  assert.equal(X.prefixLegend([], notebook), null);
+  assert.match(X.FHIR_DATA_LABELS.legendIntro, /names the population a case tests/);
+  assert.match(X.FHIR_DATA_LABELS.legendIntro, /“Pass” does not mean the care standard was met\./);
+});
+
+test("the standalone FHIR view inserts outcomes and legend values only through escapeHtml", () => {
+  const view = read("outputs/Knowledge-Object-Workbench.html").match(/\/\* FHIR_DATA_VIEW_START[\s\S]*?\/\* FHIR_DATA_VIEW_END \*\//)[0];
+  for (const value of ["item.outcome.text", "selected.outcome.text", "L.outcome", "L.legendTitle", "L.legendIntro", "L.legendPrefix", "L.legendPopulation", "L.legendCases", "L.legendCheck", "L.legendQuotes", "row.prefix", "row.label", "row.cases", "item.text", "item.cite"]) {
+    const uses = [...view.matchAll(new RegExp(`\\$\\{([^{}\`]*\\b${value.replace(/\./g, "\\.")}\\b[^{}\`]*)\\}`, "g"))].map((match) => match[1]);
+    assert.ok(uses.length, `${value} is shown`);
+    for (const use of uses) assert.equal(use, `e(${value})`, `${value} is escaped`);
+  }
+});

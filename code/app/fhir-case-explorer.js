@@ -20,6 +20,14 @@ export const FHIR_DATA_LABELS = Object.freeze({
   datesNote: "Dates and times are shown exactly as written in the files.",
   unresolved: "not in this case's files",
   rawJson: "Raw JSON (as in the file)",
+  outcome: "Expected outcome, per hospital stay (from the counts above)",
+  legendTitle: "What the title prefixes mean",
+  legendIntro: "A prefix names the population a case tests. \u201cPass\u201d means the case expects its stay to be counted in that population; \u201cFail\u201d means it expects it not to be. \u201cPass\u201d does not mean the care standard was met.",
+  legendCheck: "Checked against every case's expected counts: each prefix agrees.",
+  legendPrefix: "Prefix",
+  legendPopulation: "Population it names",
+  legendCases: "Cases",
+  legendQuotes: "From the knowledge object",
 });
 
 export const POPULATION_LABELS = Object.freeze([
@@ -33,7 +41,8 @@ export const POPULATION_LABELS = Object.freeze([
 /** @typedef {{ code: string, label: string, count: any }} PopulationCount */
 /** @typedef {{ file: string, description: string, period: { start: string | null, end: string | null }, populations: PopulationCount[], text: string }} ExpectedResult */
 /** @typedef {{ id: string, resources: CaseResource[], expected: ExpectedResult | null, extraExpectedReports: string[], problems: { file: string, message: string }[] }} LoadedCase */
-/** @typedef {{ id: string, number: number | null, title: string, description: string, resourceCount: number }} CaseListItem */
+/** @typedef {{ stays: number, met: number, leftOut: number, notMet: number, text: string }} ExpectedOutcome */
+/** @typedef {{ id: string, number: number | null, title: string, description: string, resourceCount: number, populations: PopulationCount[], outcome: ExpectedOutcome | null }} CaseListItem */
 
 const CASE_FILE = /^test\/cases\/([^/]+)\/([^/]+\.json)$/;
 const TYPE_ORDER = ["Patient", "Encounter", "Condition", "Procedure", "MedicationAdministration", "MedicationRequest",
@@ -136,9 +145,62 @@ export function listCases(paths, read, indexText) {
     const loaded = loadCase(paths, read, id);
     if (!loaded.resources.length && !loaded.expected) continue;
     const entry = index.get(id);
-    cases.push({ id, number: entry?.number ?? null, title: entry?.title ?? "", description: loaded.expected?.description ?? "", resourceCount: loaded.resources.length });
+    const populations = loaded.expected?.populations ?? [];
+    cases.push({ id, number: entry?.number ?? null, title: entry?.title ?? "", description: loaded.expected?.description ?? "", resourceCount: loaded.resources.length, populations, outcome: expectedOutcome(populations) });
   }
   return cases.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.id.localeCompare(b.id));
+}
+
+// The expected outcome in plain words, computed only from the expected MeasureReport's counts.
+// CMS108 counts hospital stays (cqfm-populationBasis Encounter), so a case can hold more than one.
+// Initial Population 0: "not in the measure". Otherwise "N stay(s): x met, y left out, z not met"
+// with x = Numerator, y = Denominator Exclusions, z = Denominator - Denominator Exclusions - Numerator.
+// Returns null when a count is missing or the counts do not fit that reading (nothing is guessed).
+/** @param {PopulationCount[]} populations @returns {ExpectedOutcome | null} */
+export function expectedOutcome(populations) {
+  const count = (code) => populations.find((population) => population.code === code)?.count;
+  const ip = count("initial-population"), d = count("denominator"), dx = count("denominator-exclusion"), n = count("numerator");
+  if (![ip, d, dx, n].every((value) => Number.isInteger(value) && value >= 0)) return null;
+  if (ip === 0) return d === 0 && dx === 0 && n === 0 ? { stays: 0, met: 0, leftOut: 0, notMet: 0, text: "not in the measure" } : null;
+  if (d !== ip || dx + n > d) return null;
+  return { stays: ip, met: n, leftOut: dx, notMet: d - dx - n, text: `${ip} stay${ip === 1 ? "" : "s"}: ${n} met, ${dx} left out, ${d - dx - n} not met` };
+}
+
+// CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.
+// "DENXPass" is kept because one CMS108 case is titled that way.
+const PREFIX_POPULATIONS = [["DENEX", "denominator-exclusion"], ["DENX", "denominator-exclusion"], ["NUMER", "numerator"], ["DEN", "denominator"], ["IP", "initial-population"]];
+export const PREFIX_NOTEBOOK = "auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md";
+/** @param {string} title */
+export function titlePrefix(title) {
+  const match = /^(DENEX|DENX|NUMER|DEN|IP)(Pass|Fail)(?![A-Za-z])/.exec(String(title ?? ""));
+  if (!match) return null;
+  const code = PREFIX_POPULATIONS.find(([name]) => name === match[1])[1];
+  return { prefix: match[1] + match[2], code, pass: match[2] === "Pass" };
+}
+
+// The prefix legend, or null. It is shown only when every case has a known prefix that agrees
+// with its own expected counts (Pass: that population counts 1 or more; Fail: it counts 0), and
+// the knowledge object's own explanation can be quoted from its file, line by line.
+/** @param {CaseListItem[]} cases @param {string | undefined} notebookText */
+export function prefixLegend(cases, notebookText) {
+  if (!cases.length || typeof notebookText !== "string") return null;
+  const lines = notebookText.split("\n");
+  const quote = (test, pick) => { const index = lines.findIndex(test); return index < 0 ? null : { text: pick(lines[index]), cite: `${PREFIX_NOTEBOOK}:${index + 1}` }; };
+  const series = quote((line) => line.includes("which says which population a case is about"), (line) => line.slice(line.indexOf("CMS's files only give the series")).trim());
+  const inOut = quote((line) => line.startsWith("\"In\" means the case expects the stay to be counted in that population"), (line) => line.trim());
+  if (!series || !series.text.startsWith("CMS's files") || !inOut) return null;
+  /** @type {Map<string, { prefix: string, code: string, label: string, pass: boolean, cases: number }>} */
+  const rows = new Map();
+  for (const item of cases) {
+    const prefix = titlePrefix(item.title);
+    const count = item.populations.find((population) => population.code === prefix?.code)?.count;
+    if (!prefix || !Number.isInteger(count) || (prefix.pass ? count < 1 : count !== 0)) return null;
+    const row = rows.get(prefix.prefix) ?? { prefix: prefix.prefix, code: prefix.code, label: POPULATION_LABELS.find(([code]) => code === prefix.code)[1], pass: prefix.pass, cases: 0 };
+    row.cases += 1;
+    rows.set(prefix.prefix, row);
+  }
+  const order = (row) => POPULATION_LABELS.findIndex(([code]) => code === row.code) * 2 + (row.pass ? 0 : 1);
+  return { rows: [...rows.values()].sort((a, b) => order(a) - order(b) || a.prefix.localeCompare(b.prefix)), quotes: [series, inOut] };
 }
 
 /** @param {CaseListItem} item */

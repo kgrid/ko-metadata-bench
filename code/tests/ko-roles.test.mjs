@@ -141,3 +141,37 @@ test("both editions carry the same module and wording; the standalone renderer e
   assert.match(standalone, /<\/section>`\}\$\{renderKoRolesSectionStandalone\(objectId\)\}<\/div><\/details>`/);
   assert.match(standaloneView, /function renderKoRolesSectionStandalone\(objectId\)\{\n  const model=koRolesModelStandalone\(objectId\);if\(!model\)return"";/);
 });
+
+test("Show sources: citation-only asides fold into one hideable part; citations in the wording stay; the toggle starts off in both editions", () => {
+  const files = { main: "src/main.cql", CQMC: "src/cqmc.cql" };
+  const rebuild = (segments) => segments.map((segment) => segment.aside ? segment.aside.open + segment.aside.parts.map((part) => part.text).join("") + segment.aside.close : segment.text).join("");
+  const hidden = (segments) => segments.map((segment) => segment.aside ? "" : segment.text).join("");
+  for (const [text, shown, asides] of [
+    ["Looks up the room (main:90; CQMC:446-449).", "Looks up the room.", 1],
+    ["Two lines (main:183, 192, 202) and more (main:70) here.", "Two lines and more here.", 2],
+    ["(main:70) first.", " first.", 1],
+    ["Reach it through main:93 and main:128.", "Reach it through main:93 and main:128.", 0],
+    ["Its own copy (main:112-119; TJCOverall has its own at CQMC:46-53).", "Its own copy (main:112-119; TJCOverall has its own at CQMC:46-53).", 0],
+    ["no (calculateSDEs: false at main:10)", "no (calculateSDEs: false at main:10)", 0],
+    ["No citations at all.", "No citations at all.", 0],
+  ]) {
+    const segments = K.asideSegments(text, files);
+    assert.equal(rebuild(segments), text, `rebuilds ${text}`);
+    assert.equal(hidden(segments), shown, `hidden ${text}`);
+    assert.equal(segments.filter((segment) => segment.aside).length, asides, `asides in ${text}`);
+    for (const segment of segments) if (segment.aside) assert.ok(segment.aside.parts.every((part) => part.citation || /^(, ?|; )$/.test(part.text)), "an aside holds only citations");
+  }
+  const view = read("app/ko-roles-view.tsx");
+  const standalone = read("outputs/Knowledge-Object-Workbench.html");
+  const standaloneView = standalone.match(/\/\* KO_ROLES_VIEW_START[\s\S]*?\/\* KO_ROLES_VIEW_END \*\//)[0];
+  assert.match(view, /const \[showSources, setShowSources\] = useState\(false\);/);
+  assert.match(view, /className=\{`knowledgeRoles\$\{showSources \? " showSources" : ""\}`\}/);
+  assert.match(view, /aria-pressed=\{showSources\}/);
+  assert.match(standaloneView, /<section class="knowledge-roles" aria-label=/);
+  assert.match(standaloneView, /aria-pressed="false" data-roles-sources>\$\{e\(L\.showSources\)\}/);
+  assert.match(read("app/globals.css"), /\.knowledgeRoles:not\(\.showSources\) \.rolesSource, \.knowledgeRoles:not\(\.showSources\) \.rolesSourceCol \{ display: none; \}/);
+  assert.match(standalone, /\.knowledge-roles:not\(\.show-sources\) \.roles-source,\.knowledge-roles:not\(\.show-sources\) \.roles-source-col\{display:none;\}/);
+  // The walkthrough and "Where can I see that?" stay outside anything the toggle hides.
+  assert.doesNotMatch(view, /rolesSource[^"]*"[^>]*>[^<]*<button[^>]*knowledgeRoleSee/);
+  assert.equal((view.match(/className="rolesSourceCol"/g) ?? []).length, (standaloneView.match(/class="roles-source-col"/g) ?? []).length);
+});

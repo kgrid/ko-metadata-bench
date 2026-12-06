@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   caseLabel, caseSummary, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
-  readableFields, resourceInventory, resourceReferences,
+  prefixLegend, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
 type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
@@ -14,6 +14,7 @@ type Tab = "summary" | "resources" | "detail";
 export function FhirCaseExplorerView({ objectName, paths, read, onClose, initialCaseId }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
+  const legend = useMemo(() => prefixLegend(cases, read(PREFIX_NOTEBOOK)), [cases, read]);
   const [query, setQuery] = useState("");
   const [caseId, setCaseId] = useState<string>(() => (initialCaseId && cases.some((item) => item.id === initialCaseId) ? initialCaseId : cases[0]?.id) ?? "");
   const [tab, setTab] = useState<Tab>("summary");
@@ -33,13 +34,20 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
       <aside className="fhirCasePicker">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />
         <p className="fhirCaseCount" aria-live="polite">{visible.length} of {cases.length} test cases</p>
-        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} onClick={() => chooseCase(item.id)}><strong>{caseLabel(item)}</strong><small>{item.id}</small></button></li>)}</ul></nav>
+        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} onClick={() => chooseCase(item.id)}><strong>{caseLabel(item)}</strong>{item.outcome && <span className="fhirCaseOutcome">{item.outcome.text}</span>}<small>{item.id}</small></button></li>)}</ul></nav>
+        {legend && <details className="fhirPrefixLegend"><summary>{L.legendTitle}</summary>
+          <p>{L.legendIntro}</p>
+          <table className="fhirTable"><thead><tr><th>{L.legendPrefix}</th><th>{L.legendPopulation}</th><th>{L.legendCases}</th></tr></thead><tbody>{legend.rows.map((row) => <tr key={row.prefix}><td><code>{row.prefix}</code></td><td>{row.label}</td><td>{row.cases}</td></tr>)}</tbody></table>
+          <p className="fhirNote">{L.legendCheck}</p>
+          <h4>{L.legendQuotes}</h4>{legend.quotes.map((item) => <blockquote key={item.cite}><p>{item.text}</p><cite>{item.cite}</cite></blockquote>)}
+        </details>}
       </aside>
       {loaded && selected ? <main className="fhirCaseMain">
         <header className="fhirCaseHeader"><h3>{caseLabel(selected)}</h3><code>{selected.id}</code></header>
         {loaded.expected && <section className="fhirExpected" aria-label="Expected test result">
           <h4>{L.expected}</h4>
           <dl>{loaded.expected.populations.map((population) => <div key={population.code}><dt>{population.label}</dt><dd>{population.count ?? "—"}</dd></div>)}</dl>
+          {selected.outcome && <p className="fhirOutcome"><strong>{L.outcome}:</strong> {selected.outcome.text}</p>}
           <p>{L.expectedNote} Measurement period {loaded.expected.period.start ?? "—"} to {loaded.expected.period.end ?? "—"}. File: <code>{loaded.expected.file}</code></p>
         </section>}
         <div className="fhirTabs" role="tablist" aria-label="Case views">
