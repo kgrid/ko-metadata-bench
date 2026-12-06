@@ -37,7 +37,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.deepEqual(sums, { "initial-population": 138, denominator: 138, "denominator-exclusion": 28, numerator: 77 });
     const model = X.buildStoryModel(paths, readFile);
     assert.equal(model.cases, reports.length);
-    assert.deepEqual(model.fraction, { stays: sums.denominator, excused: sums["denominator-exclusion"], needed: 110, met: sums.numerator, rate: 0.7 });
+    assert.deepEqual(model.fraction, { stays: sums.denominator, excused: sums["denominator-exclusion"], needed: 110, met: sums.numerator, notMet: 33, rate: 0.7 });
     const stays = reports.map((report) => report.group[0].population.find((item) => item.code.coding[0].code === "initial-population").count);
     assert.equal(stays.filter((count) => count === 0).length, 7, "7 cases are not in the measure");
     assert.equal(stays.filter((count) => count === 2).length, 5, "5 cases have 2 stays");
@@ -52,22 +52,82 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(model.exclusionKinds, 6);
     assert.equal(X.hasStory(paths, readFile), true);
     const text = X.storyText(model);
-    assert.equal(text.question, "Of hospital patients who needed blood-clot prevention, how many got it?");
+    assert.deepEqual(text.context, {
+      text: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
+      link: "From the measure's own rationale",
+    });
+    assert.equal(text.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
+    assert.equal(text.unitLine, "We count hospital stays, not people.");
+    assert.equal(text.windowLine, "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.");
     assert.deepEqual(text.steps.map(({ number, label, note, name, open, openLabel }) => ({ number, label, note, name, open, openLabel })), [
-      { number: "140", label: "test patients", note: "7 aren't in the measure; 5 have two stays", name: "140 test patients", open: "cases", openLabel: "Open the test patients" },
       { number: "138", label: "hospital stays", note: null, name: "138 hospital stays", open: null, openLabel: null },
-      { number: "\u2212 28", label: "excused", note: null, name: "28 excused", open: "exclusions", openLabel: "Open the 6 exclusions" },
-      { number: "110", label: "needed prevention", note: null, name: "110 needed prevention", open: "rules", openLabel: "Open the rules" },
-      { number: "77", label: "got it", note: "or a documented reason it wasn't needed or given", name: "77 got it", open: "rules", openLabel: "Open the rules" },
+      { number: "− 28", label: "set aside", note: "stay under 2 days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries", name: "28 set aside", open: "excused", openLabel: "Open the list" },
+      { number: "110", label: "stays checked", note: null, name: "110 stays checked", open: null, openLabel: null },
+      { number: "77", label: "passed", note: "prevention given in time, or a recorded reason why not", name: "77 passed", open: "met", openLabel: "Open the list" },
       { number: "= 70%", label: "", note: "77 of 110", name: "= 70%", open: null, openLabel: null },
     ]);
+    assert.deepEqual(text.steps[0].noteParts, [
+      { text: "from 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list" }, { text: ", " }, { text: "5 have two stays" },
+    ]);
+    assert.deepEqual(text.steps[3].beside, { key: "notMet", number: "33", label: "did not pass", name: "33 did not pass", open: "notMet", openLabel: "Open the list" });
     assert.equal(text.rules, "The rules (1 measure file + 6 shared helpers + code lists) decide where each stay lands.");
-    assert.deepEqual(text.run, { text: "We ran the rules ourselves: same answer for 139 of 140 patients.", link: "Why one differs" });
-    assert.equal(text.caution, "These are test patients, so 70% says nothing about real care.");
+    assert.deepEqual(text.answer, {
+      text: "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%.",
+      link: "Why one differs",
+    });
+    assert.equal(text.footer, "These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
   });
 
-  test(`${name}: our recorded run matches 139 of the 140 cases`, () => {
-    assert.deepEqual(X.buildStoryModel(paths, readFile).run, { rows: 140, matches: 139 });
+  test(`${name}: our recorded run matches 139 of the 140 cases and gives 77 of 111`, () => {
+    const run = X.buildStoryModel(paths, readFile).run;
+    assert.equal(run.rows, 140);
+    assert.equal(run.matches, 139);
+    assert.deepEqual(run.expected, { "initial-population": 138, denominator: 138, "denominator-exclusion": 28, numerator: 77 });
+    assert.deepEqual(run.actual, { "initial-population": 138, denominator: 138, "denominator-exclusion": 27, numerator: 77 });
+  });
+
+  test(`${name}: the four lists, per stay, match the expected MeasureReports read directly`, () => {
+    const model = X.buildStoryModel(paths, readFile);
+    const titles = new Map(readFile("test/cases/README.txt").split(/\r?\n/).map((line) => /^Case # (\d+) - (\S+) = (.*)$/.exec(line.trim())).filter(Boolean).map((match) => [match[2], `#${match[1]} · ${match[3].trim()}`]));
+    const expected = { outside: [], excused: [], met: [], notMet: [] };
+    for (const path of paths.filter((item) => /^test\/cases\/[^/]+\/MeasureReport-[^/]+\.json$/.test(item))) {
+      const report = JSON.parse(readFile(path));
+      const count = (code) => report.group[0].population.find((item) => item.code.coding[0].code === code).count;
+      const label = titles.get(path.split("/")[2]);
+      const per = { outside: count("initial-population") === 0 ? 1 : 0, excused: count("denominator-exclusion"), met: count("numerator"), notMet: count("denominator") - count("denominator-exclusion") - count("numerator") };
+      for (const bucket of Object.keys(per)) for (let index = 0; index < per[bucket]; index += 1) expected[bucket].push(label);
+    }
+    const lists = Object.fromEntries(X.BUCKETS.map((bucket) => [bucket, X.storyList(model, bucket)]));
+    assert.deepEqual(Object.fromEntries(Object.entries(expected).map(([bucket, labels]) => [bucket, labels.length])), { outside: 7, excused: 28, met: 77, notMet: 33 });
+    for (const bucket of X.BUCKETS) {
+      assert.equal(lists[bucket].stays, bucket === "outside" ? 7 : expected[bucket].length, bucket);
+      assert.deepEqual([...new Set(expected[bucket])].sort(), lists[bucket].cases.map((item) => item.label).sort(), bucket);
+    }
+    assert.deepEqual(X.BUCKETS.map((bucket) => lists[bucket].heading), ["7 test patients never qualify", "28 stays set aside (28 test patients)", "77 stays passed (76 test patients)", "33 stays did not pass (31 test patients)"]);
+    assert.equal(lists.excused.walkthrough, "See the 6 kinds of set-aside, with the exact rules");
+    assert.equal(lists.met.reasons, "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.");
+    assert.deepEqual(["outside", "excused", "notMet"].map((bucket) => lists[bucket].reasons), [null, null, null]);
+    const result = (bucket, number) => lists[bucket].cases.find((item) => item.label.startsWith(`#${number} `))?.result;
+    assert.equal(result("met", 96), "1 of 2 stays, passed (the other did not pass)");
+    assert.equal(result("notMet", 96), "1 of 2 stays, did not pass (the other passed)");
+    assert.equal(result("excused", 97), "1 of 2 stays, set aside (the other passed)");
+    assert.equal(result("met", 97), "1 of 2 stays, passed (the other set aside)");
+    assert.equal(result("excused", 128), "1 stay, set aside");
+    assert.equal(result("outside", 5), "not in the measure");
+    const item = lists.notMet.cases.find((entry) => entry.label.startsWith("#114 "));
+    assert.equal(item.label, "#114 · NUMERFail INR30");
+    assert.equal(item.description, ">18, LOS<120 day.Lab INR=3.0", "the description FHIR DATA shows, as written");
+  });
+
+  test(`${name}: the rationale is the Measure's own, on the line the file holds it`, () => {
+    const model = X.buildStoryModel(paths, readFile);
+    const file = "src/measure/CMS108FHIRVTEProphylaxis.json";
+    const lines = readFile(file).split(/\r?\n/);
+    assert.equal(model.rationale.file, file);
+    assert.equal(model.rationale.line, 2064);
+    assert.match(lines[2063], /^\s*"rationale"\s*:/);
+    assert.equal(model.rationale.text, JSON.parse(readFile(file)).rationale);
+    assert.ok(model.rationale.text.startsWith("The estimated annual incidence of deep-vein thrombosis (DVT) and pulmonary embolism (PE)"));
   });
 
   test(`${name}: the walkthrough button names the 6 exclusions`, () => {

@@ -2314,12 +2314,45 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .storyLine { margin: 0; color: #1d1d1f; font-size: 15px; line-height: 1.5; }
 .storyLink { padding: 0; border: 0; background: none; color: #0058b0; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 .storyCaution { margin: 0; color: #3a3a3c; font-size: 14px; }
+.storyContext { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; margin-bottom: -8px; }
+.storyContext p { margin: 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
+.storySource { font-size: 12px; }
+.storyUnit { display: flex; flex-direction: column; gap: 2px; margin-top: -8px; }
+.storyWindow { margin: 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
+.storyStep-excused, .storyStep-met { flex-grow: 1.6; }
+.storyStep-rate { flex: 0 0 auto; }
+.storyFork { display: flex; flex-direction: column; gap: 6px; }
+.storyStepCard.storyStepBeside { min-height: 0; padding: 10px 14px; background: #f5f5f7; }
+.storyStepCard.storyStepBeside strong { font-size: 24px; }
+.storyNoteLink { font-size: inherit; }
+.storyOverlay { z-index: 510; }
+.storyListBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 28px 24px; max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
+.storyLegend { margin: 0; color: #3a3a3c; font-size: 14px; line-height: 1.45; }
+.storyReasons { margin: 0; color: #1d1d1f; font-size: 14px; line-height: 1.45; }
+.storyFork .storyForkNote { margin-top: -2px; }
+.storyStep-met::before { align-self: start; margin-top: 31px; }
+.storyCases { display: flex; flex-direction: column; margin: 8px 0 0; padding: 0; border-top: 1px solid #d2d2d7; list-style: none; }
+.storyCase { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: 16px; padding: 12px 2px; border-bottom: 1px solid #d2d2d7; }
+.storyCaseText { min-width: 0; }
+.storyCaseText p { margin: 0; overflow-wrap: anywhere; }
+.storyCaseHead { color: #1d1d1f; font-size: 15px; line-height: 1.35; }
+.storyCasePart { margin-top: 3px !important; color: #1d1d1f; font-size: 13px; line-height: 1.45; }
+.storyCasePart span { color: #6e6e73; font-weight: 600; }
+.storyCaseOpen { font-size: 13px; white-space: nowrap; }
+.storySourceFile { margin: 0; color: #8e8e93; font-size: 12px; overflow-wrap: anywhere; }
+.storyRationale { margin: 0; color: #1d1d1f; font-size: 15px; line-height: 1.55; }
 @media (max-width: 860px) {
   .storySteps { flex-direction: column; align-items: stretch; gap: 4px; }
   .storyStep, .storyStep:first-child { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
   .storyStep::before { content: "\2193" / ""; grid-column: 1; grid-row: auto; justify-self: start; padding: 0 0 4px 16px; }
   .storyStep > * { grid-column: 1; }
   .storyNote { grid-row: auto; }
+  .storyFork { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 6px; row-gap: 4px; }
+  .storyFork > .storyStepCard { grid-row: 1; }
+  .storyFork > .storyForkNote { grid-column: 1; grid-row: 2; margin-top: 0; }
+  .storyStep-met::before { margin-top: 0; }
+  .storyCase { grid-template-columns: minmax(0, 1fr); row-gap: 6px; }
+  .storyCaseOpen { justify-self: start; }
 }
 
 /* "7 rule files" panel (ko-rule-files-view.tsx): three short lines, then one row per file; the link drops below on narrow screens. */

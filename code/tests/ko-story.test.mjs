@@ -17,8 +17,9 @@ function literal(source, name) {
   return JSON.parse(value);
 }
 
-const report = ([ip, d, dx, n]) => JSON.stringify({
+const report = ([ip, d, dx, n], description) => JSON.stringify({
   resourceType: "MeasureReport",
+  ...(description ? { extension: [{ url: "http://hl7.org/fhir/us/cqfmeasures/StructureDefinition/cqfm-testCaseDescription", valueMarkdown: description }] } : {}),
   group: [{ population: [["initial-population", ip], ["denominator", d], ["denominator-exclusion", dx], ["numerator", n]].map(([code, count]) => ({ code: { coding: [{ code }] }, count })) }],
 });
 const csvRow = (id, exp, act) => `"${id}","a, ""quoted"" description","ok","2026-01-01..2026-12-31",${exp.flatMap((value, index) => [`"${value}"`, `"${act[index]}"`]).join(",")},"${exp.every((value, index) => value === act[index]) ? "yes" : "no"}"`;
@@ -44,7 +45,7 @@ function fixture({ cutoffRows, vsacRows, known = ["c3"], roles = true, missingCo
   };
   for (const [id, value] of Object.entries(counts)) {
     files[`test/cases/${id}/Patient-${id}.json`] = JSON.stringify({ resourceType: "Patient", id });
-    files[`test/cases/${id}/MeasureReport-${id}.json`] = report(value);
+    files[`test/cases/${id}/MeasureReport-${id}.json`] = report(value, id === "c1" ? "Case one, as CMS wrote it" : null);
   }
   if (missingCount) files["test/cases/c4/MeasureReport-c4.json"] = JSON.stringify({ resourceType: "MeasureReport", group: [{ population: [] }] });
   if (roles) files["docs/library-roles.json"] = JSON.stringify({ walkthrough: { exclusions: [{ name: "A" }, { name: "B" }, { name: "C" }] } });
@@ -55,48 +56,86 @@ function fixture({ cutoffRows, vsacRows, known = ["c3"], roles = true, missingCo
 const exact = [csvRow("c1", [1, 1, 0, 1], [1, 1, 0, 1]), csvRow("c2", [2, 2, 0, 1], [2, 2, 0, 1]), csvRow("c3", [1, 1, 1, 0], [1, 1, 1, 0]), csvRow("c4", [0, 0, 0, 0], [0, 0, 0, 0])];
 const missedExclusion = [exact[0], exact[1], csvRow("c3", [1, 1, 1, 0], [1, 1, 0, 0]), exact[3]];
 const build = (options) => { const { paths, read: readFile } = fixture(options); return X.buildStoryModel(paths, readFile); };
-const withMeasureName = (name, extra = {}) => {
+const withMeasureName = (name, extra = {}, fields = {}) => {
   const { paths, read: readFile } = fixture(extra);
-  const measure = JSON.stringify({ resourceType: "Measure", name, library: ["http://example.org/Library/Main|1.0.0"] });
+  const measure = JSON.stringify({ resourceType: "Measure", name, library: ["http://example.org/Library/Main|1.0.0"], ...fields }, null, 2);
   return X.buildStoryModel(paths, (path) => path === "src/measure/M.json" ? measure : readFile(path));
 };
 const stepText = (steps) => steps.map((step) => [step.number, step.label, step.note].filter(Boolean).join(" | "));
 
-test("one row of steps, each stay counted (a 2-stay case adds 2)", () => {
+test("one row of steps, each stay counted (a 2-stay case adds 2); 33-style 'did not pass' sits beside 'passed'", () => {
   const model = build();
   assert.equal(model.cases, 4);
-  assert.deepEqual(model.fraction, { stays: 4, excused: 1, needed: 3, met: 2, rate: 2 / 3 });
+  assert.deepEqual(model.fraction, { stays: 4, excused: 1, needed: 3, met: 2, notMet: 1, rate: 2 / 3 });
   const text = X.storyText(model);
-  assert.deepEqual(stepText(text.steps), [
-    "4 | test patients | 1 isn't in the measure; 1 has two stays",
-    "4 | hospital stays",
-    "− 1 | excused",
-    "3 | needed it",
-    "2 | met",
-    "= 67% | 2 of 3",
-  ]);
-  assert.deepEqual(text.steps.map((step) => step.open), ["cases", null, "exclusions", "rules", "rules", null]);
-  assert.equal(text.steps[2].name, "1 excused", "the spoken name has no minus sign");
-  assert.equal(text.steps[2].openLabel, "Open the 3 exclusions");
-  assert.equal(text.caution, "These are test patients, so 67% says nothing about real care.");
+  assert.deepEqual(stepText(text.steps), ["4 | counted", "− 1 | set aside", "3 | checked", "2 | passed", "= 67% | 2 of 3"]);
+  assert.deepEqual(text.steps.map((step) => step.open), [null, "excused", null, "met", null]);
+  assert.deepEqual(text.steps[3].beside, { key: "notMet", number: "1", label: "did not pass", name: "1 did not pass", open: "notMet", openLabel: "Open the list" });
+  assert.equal(text.steps[1].name, "1 set aside", "the spoken name has no minus sign");
+  assert.equal(text.steps[1].openLabel, "Open the list");
+  assert.deepEqual(text.steps[0].noteParts.map((part) => part.text).join(""), "from 4 test patients: 1 never qualifies, 1 has two stays");
+  assert.deepEqual(text.steps[0].noteParts.filter((part) => part.open), [{ text: "1 never qualifies", open: "outside", openLabel: "1 never qualifies. Open the list" }]);
+  assert.equal(text.footer, "67% describes the test set, not any hospital.");
 });
 
 test("measure-specific words come only from the wording table, keyed by the Measure's name", () => {
   const generic = X.storyText(build());
   assert.equal(generic.question, null);
+  assert.equal(generic.context, null);
+  assert.equal(generic.unitLine, null);
   const cms108 = X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis"));
-  assert.equal(cms108.question, "Of hospital patients who needed blood-clot prevention, how many got it?");
-  assert.deepEqual(stepText(cms108.steps).slice(3, 5), ["3 | needed prevention", "2 | got it | or a documented reason it wasn't needed or given"]);
+  assert.equal(cms108.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
+  assert.equal(cms108.unitLine, "We count hospital stays, not people.");
+  assert.equal(cms108.windowLine, "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.");
+  assert.deepEqual(stepText(cms108.steps).slice(0, 4).map((line) => line.split(" | ").slice(0, 2).join(" | ")), ["4 | hospital stays", "− 1 | set aside", "3 | stays checked", "2 | passed"]);
+  assert.equal(cms108.steps[3].note, "prevention given in time, or a recorded reason why not");
+  assert.equal(cms108.steps[3].beside.note, undefined, "nothing under 33");
+  assert.equal(cms108.footer, "These test patients come with the measure, built to check its rules. 67% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
   assert.equal(X.storyText(withMeasureName("SomeOtherMeasure")).question, null);
   assert.equal(X.storyText(withMeasureName("constructor")).question, null, "only the table's own keys count");
 });
 
-test("the note under the test patients counts outside cases and multi-stay cases", () => {
-  assert.equal(X.casesNote({ outside: 7, multiStay: { count: 5, allTwo: true } }), "7 aren't in the measure; 5 have two stays");
-  assert.equal(X.casesNote({ outside: 0, multiStay: { count: 2, allTwo: false } }), "2 have more than one stay");
-  assert.equal(X.casesNote({ outside: 1, multiStay: { count: 0, allTwo: true } }), "1 isn't in the measure");
-  assert.equal(X.casesNote({ outside: 0, multiStay: { count: 0, allTwo: true } }), null);
+test("the context lines and their source appear only when the Measure has a rationale", () => {
+  assert.equal(X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis")).context, null);
+  const model = withMeasureName("CMS108FHIRVTEProphylaxis", {}, { rationale: "First paragraph.\n\nSecond paragraph." });
+  assert.deepEqual(X.storyText(model).context, { text: X.MEASURE_WORDING.CMS108FHIRVTEProphylaxis.context, link: "From the measure's own rationale" });
+  assert.deepEqual(model.rationale, { text: "First paragraph.\n\nSecond paragraph.", file: "src/measure/M.json", line: 7 }, "the line \"rationale\" is written on, counting the pretty-printed library array");
+});
+
+test("the note under the stays counts outside cases and multi-stay cases", () => {
+  const note = (outside, count, allTwo) => X.staysNote({ cases: 140, outside, multiStay: { count, allTwo } }).map((part) => part.text).join("");
+  assert.equal(note(7, 5, true), "from 140 test patients: 7 never qualify, 5 have two stays");
+  assert.equal(note(0, 2, false), "from 140 test patients: 2 have more than one stay");
+  assert.equal(note(1, 0, true), "from 140 test patients: 1 never qualifies");
+  assert.equal(note(0, 0, true), "from 140 test patients");
   assert.deepEqual(X.sumExpected([JSON.parse(report([3, 3, 0, 2])), JSON.parse(report([0, 0, 0, 0]))]), { totals: { "initial-population": 3, denominator: 3, "denominator-exclusion": 0, numerator: 2 }, outside: 1, multiStay: 1, maxStays: 3 });
+});
+
+test("each list holds the cases with a stay in that group, per stay, with case number, title and CMS description", () => {
+  const model = build();
+  const list = (bucket) => X.storyList(model, bucket);
+  assert.deepEqual(["outside", "excused", "met", "notMet"].map((bucket) => list(bucket).heading), [
+    "1 test patient never qualifies", "1 stay set aside (1 test patient)", "2 stays passed (2 test patients)", "1 stay did not pass (1 test patient)",
+  ]);
+  assert.deepEqual(list("met").cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", "1 stay, passed"], ["#12 · NUMERPass two stays", "1 of 2 stays, passed (the other did not pass)"]]);
+  assert.deepEqual(list("notMet").cases.map((item) => [item.label, item.result]), [["#12 · NUMERPass two stays", "1 of 2 stays, did not pass (the other passed)"]]);
+  assert.deepEqual(list("outside").cases.map((item) => [item.label, item.result]), [["#14 · IPFail", "not in the measure"]]);
+  assert.equal(list("met").cases[0].description, "Case one, as CMS wrote it");
+  assert.equal(list("met").legend, "A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.");
+  assert.equal(list("excused").walkthrough, "See the 3 kinds of set-aside, with the exact rules");
+  assert.equal(list("met").walkthrough, null);
+  assert.equal(X.storyList(build({ roles: false }), "excused").walkthrough, null);
+  assert.deepEqual(X.BUCKETS.map((bucket) => list(bucket).reasons), [null, null, null, null], "generic words have no reasons line");
+  assert.equal(X.storyList(model, "nope"), null);
+});
+
+test("a case's result reads per stay", () => {
+  const item = (stays, counts) => ({ stays, counts: { outside: 0, excused: 0, met: 0, notMet: 0, ...counts } });
+  assert.equal(X.caseResult(item(1, { excused: 1 }), "excused"), "1 stay, set aside");
+  assert.equal(X.caseResult(item(2, { notMet: 2 }), "notMet"), "2 stays, both did not pass");
+  assert.equal(X.caseResult(item(2, { excused: 1, met: 1 }), "met"), "1 of 2 stays, passed (the other set aside)");
+  assert.equal(X.caseResult(item(3, { excused: 1, met: 1, notMet: 1 }), "met"), "1 of 3 stays, passed (also 1 set aside, 1 did not pass)");
+  assert.equal(X.caseResult(item(3, { met: 3 }), "met"), "3 stays, all passed");
 });
 
 test("the rules line counts the measure file and its shared helpers", () => {
@@ -104,11 +143,14 @@ test("the rules line counts the measure file and its shared helpers", () => {
   assert.equal(X.storyText(build()).rules, "The rules (1 measure file + 2 shared helpers + code lists) decide where each stay lands.");
 });
 
-test("a missing count leaves only the test patients step, and hides the caution", () => {
-  const text = X.storyText(build({ missingCount: true }));
+test("a missing count leaves only the test patients step, and hides the answer line, footer and lists", () => {
+  const model = build({ missingCount: true });
+  const text = X.storyText(model);
   assert.deepEqual(text.steps.map((step) => step.key), ["cases"]);
-  assert.equal(text.steps[0].note, null);
-  assert.equal(text.caution, null);
+  assert.equal(text.steps[0].open, "cases");
+  assert.equal(text.answer, null);
+  assert.equal(text.footer, null);
+  assert.equal(X.storyList(model, "met"), null);
 });
 
 test("when the initial population and the denominator differ, the row is not shown", () => {
@@ -117,20 +159,22 @@ test("when the initial population and the denominator differ, the row is not sho
   assert.deepEqual(text.steps.map((step) => step.key), ["cases"]);
 });
 
-test("without the walkthrough the excused step still names what it would open", () => {
-  assert.equal(X.storyText(build({ roles: false })).steps[2].openLabel, "Open the exclusions");
-});
-
-test("run line: matches out of all test cases, with a link only when some differ", () => {
-  assert.deepEqual(X.storyText(build({ cutoffRows: missedExclusion })).run, { text: "We ran the rules ourselves: same answer for 3 of 4 patients.", link: "Why one differs" });
+test("answer line: the key, then our run; a run that only misses set-aside stays says so and gives its own rate", () => {
+  assert.deepEqual(X.storyText(build({ cutoffRows: missedExclusion })).answer, {
+    text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for 3 of 4 patients; one set-aside stay is missed, so our run gives 50%.",
+    link: "Why one differs",
+  });
   const two = [csvRow("c1", [1, 1, 0, 1], [1, 1, 0, 0]), exact[1], csvRow("c3", [1, 1, 1, 0], [1, 1, 0, 0]), exact[3]];
-  assert.deepEqual(X.storyText(build({ cutoffRows: two })).run, { text: "We ran the rules ourselves: same answer for 2 of 4 patients.", link: "Why 2 differ" });
-  assert.deepEqual(X.storyText(build({ cutoffRows: exact })).run, { text: "We ran the rules ourselves: same answer for all 4 patients.", link: null });
+  assert.deepEqual(X.storyText(build({ cutoffRows: two })).answer, { text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for 2 of 4 patients.", link: "Why 2 differ" });
+  assert.deepEqual(X.storyText(build({ cutoffRows: exact })).answer, { text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for all 4 patients.", link: null });
+  assert.equal(X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis", { cutoffRows: exact })).answer.text.startsWith("CMS's answer key: 2 of 3 = 67%."), true);
+  assert.equal(X.shortPercent(77 / 111), "69.4%");
+  assert.equal(X.shortPercent(0.7), "70%");
 });
 
-test("the run line is hidden when the included terminology's result is missing", () => {
-  assert.equal(X.storyText(build()).run, null);
-  assert.equal(X.storyText(build({ vsacRows: exact })).run, null, "a result for another terminology does not stand in");
+test("without the included terminology's result, the answer line gives the key only", () => {
+  assert.deepEqual(X.storyText(build()).answer, { text: "The answer key: 2 of 3 = 67%.", link: null });
+  assert.deepEqual(X.storyText(build({ vsacRows: exact })).answer, { text: "The answer key: 2 of 3 = 67%.", link: null }, "a result for another terminology does not stand in");
 });
 
 test("quoted CSV cells, doubled quotes and CRLF line ends are read correctly", () => {
@@ -139,12 +183,18 @@ test("quoted CSV cells, doubled quotes and CRLF line ends are read correctly", (
 });
 
 test("the story uses plain words only", () => {
-  const text = X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis", { cutoffRows: missedExclusion }));
+  const model = withMeasureName("CMS108FHIRVTEProphylaxis", { cutoffRows: missedExclusion }, { rationale: "Clots are a risk." });
+  const text = X.storyText(model);
   // Only what is shown: string values, never object keys (the wording table is keyed by the Measure's name).
+  // Exempt, as agreed: CMS's case titles and descriptions (shown as written), the "Open in FHIR DATA" label,
+  // and the rationale dialog's file line.
   const shown = (value) => typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(shown) : [];
-  const all = shown([text, X.STORY_LABELS, X.MEASURE_WORDING, X.GENERIC_WORDING]).join("\n");
-  assert.ok(all.includes("got it"));
-  assert.doesNotMatch(all, /\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis/);
+  const lists = X.BUCKETS.map((bucket) => X.storyList(model, bucket)).map(({ cases, ...rest }) => ({ ...rest, results: cases.map((item) => item.result) }));
+  const { openInFhirData, ...labels } = X.STORY_LABELS;
+  assert.equal(openInFhirData, "Open in FHIR DATA");
+  const all = shown([text, lists, labels, X.MEASURE_WORDING, X.GENERIC_WORDING]).join("\n");
+  assert.ok(all.includes("did not pass"));
+  assert.doesNotMatch(all, /\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis|VSAC/);
 });
 
 test("no story without expected MeasureReports, and none for the workshop objects", () => {

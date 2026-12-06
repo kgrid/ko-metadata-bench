@@ -1,10 +1,11 @@
 "use client";
 
 // "Start here" story dialog (server edition). Numbers and wording come from ko-story.js, which the
-// standalone edition shares through a synced copy. One row of steps, test patients to the rate;
-// the clickable steps and the two lines under the row open the view that holds the detail.
-import { useEffect, useMemo } from "react";
-import { buildStoryModel, STORY_LABELS as L, storyText } from "./ko-story.js";
+// standalone edition shares through a synced copy. One row of steps, hospital stays to the rate.
+// 7, 28, 77 and 33 open the list of test patients in that group, over the story; the source link opens
+// the Measure's own rationale. Closing either returns to the story.
+import { useEffect, useMemo, useState } from "react";
+import { buildStoryModel, STORY_LABELS as L, storyList, storyText } from "./ko-story.js";
 
 type Props = {
   objectName: string;
@@ -15,30 +16,74 @@ type Props = {
   onOpenRules: () => void;
   onOpenExclusions: (() => void) | null;
   onOpenRun: (() => void) | null;
+  onOpenCase: ((caseId: string) => void) | null;
 };
-type Step = { key: string; number: string; label: string; name: string; note: string | null; open: "cases" | "exclusions" | "rules" | null; openLabel: string | null };
+type Bucket = "outside" | "excused" | "met" | "notMet";
+type Face = { key: string; number: string; label: string; name: string; open: Bucket | "cases" | null; openLabel: string | null };
+type Step = Face & { note: string | null; noteParts?: { text: string; open?: Bucket; openLabel?: string }[]; beside?: Face };
+type List = { heading: string; legend: string; walkthrough: string | null; reasons: string | null; cases: { id: string; label: string; description: string; result: string }[] };
+type Overlay = { kind: "list"; bucket: Bucket } | { kind: "rationale" } | null;
 
-export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onOpenRules, onOpenExclusions, onOpenRun }: Props) {
-  useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
-  const text = useMemo(() => storyText(buildStoryModel(paths, read)), [paths, read]);
+export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onOpenRules, onOpenExclusions, onOpenRun, onOpenCase }: Props) {
+  const [overlay, setOverlay] = useState<Overlay>(null);
+  useEffect(() => {
+    const close = (event: KeyboardEvent) => { if (event.key !== "Escape") return; if (overlay) setOverlay(null); else onClose(); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [onClose, overlay]);
+  const model = useMemo(() => buildStoryModel(paths, read), [paths, read]);
+  const text = useMemo(() => storyText(model), [model]);
   if (!text) return null;
-  const handlers = { cases: onOpenCases, exclusions: onOpenExclusions, rules: onOpenRules };
+  const open = (target: Face["open"]) => target === "cases" ? onOpenCases : target ? () => setOverlay({ kind: "list", bucket: target }) : null;
+  const card = (face: Face, extra = "") => {
+    const onClick = open(face.open);
+    const inner = <><strong>{face.number}</strong>{face.label && <span>{face.label}</span>}</>;
+    return onClick
+      ? <button type="button" className={`storyStepCard${extra}`} onClick={onClick} aria-label={`${face.name}. ${face.openLabel}`}>{inner}</button>
+      : <div className={`storyStepCard${extra}`}>{inner}</div>;
+  };
   const steps = text.steps as Step[];
+  const list = overlay?.kind === "list" ? storyList(model, overlay.bucket) as List | null : null;
+  const why = model?.rationale;
   return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog storyDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-view-title">
     <header><div><span>{L.dialogKicker}</span><h2 id="ko-story-view-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
     <div className="storyBody">
+      {text.context && <div className="storyContext"><p>{text.context.text}</p><button type="button" className="storyLink storySource" onClick={() => setOverlay({ kind: "rationale" })}>{text.context.link}</button></div>}
       {text.question && <p className="storyQuestion">{text.question}</p>}
-      <ol className="storySteps" aria-label={L.steps}>{steps.map((step) => {
-        const open = step.open ? handlers[step.open] : null;
-        const face = <><strong>{step.number}</strong>{step.label && <span>{step.label}</span>}</>;
-        return <li key={step.key} className={`storyStep storyStep-${step.key}`}>
-          {open ? <button type="button" className="storyStepCard" onClick={open} aria-label={`${step.name}. ${step.openLabel}`}>{face}</button> : <div className="storyStepCard">{face}</div>}
-          {step.note && <small className="storyNote">{step.note}</small>}
-        </li>;
-      })}</ol>
+      {(text.unitLine || text.windowLine) && <div className="storyUnit">{text.unitLine && <p className="storyLine">{text.unitLine}</p>}{text.windowLine && <p className="storyWindow">{text.windowLine}</p>}</div>}
+      <ol className="storySteps" aria-label={L.steps}>{steps.map((step) => <li key={step.key} className={`storyStep storyStep-${step.key}`}>
+        {step.beside ? <div className="storyFork">{card(step)}{step.note && <small className="storyNote storyForkNote">{step.note}</small>}{card(step.beside, " storyStepBeside")}</div> : card(step)}
+        {step.beside ? null : step.noteParts ? <small className="storyNote">{step.noteParts.map((part, index) => part.open
+          ? <button key={index} type="button" className="storyLink storyNoteLink" onClick={() => setOverlay({ kind: "list", bucket: part.open! })} aria-label={part.openLabel}>{part.text}</button>
+          : <span key={index}>{part.text}</span>)}</small>
+          : step.note && <small className="storyNote">{step.note}</small>}
+      </li>)}</ol>
       {text.rules && <p className="storyLine"><button type="button" className="storyLink" onClick={onOpenRules}>{text.rules}</button></p>}
-      {text.run && <p className="storyLine">{text.run.text}{text.run.link && onOpenRun && <> <button type="button" className="storyLink" onClick={onOpenRun}>{text.run.link}</button></>}</p>}
-      {text.caution && <p className="storyCaution">{text.caution}</p>}
+      {text.answer && <p className="storyLine">{text.answer.text}{text.answer.link && onOpenRun && <> <button type="button" className="storyLink" onClick={onOpenRun}>{text.answer.link}</button></>}</p>}
+      {text.footer && <p className="storyCaution">{text.footer}</p>}
     </div>
+    {list && <div className="koOverviewBackdrop storyOverlay" role="presentation"><section className="koOverviewDialog storyListDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-list-title">
+      <header><div><span>{L.listKicker}</span><h2 id="ko-story-list-title">{list.heading}</h2></div><button type="button" onClick={() => setOverlay(null)} aria-label={L.closeList}>×</button></header>
+      <div className="storyListBody">
+        <p className="storyLegend">{list.legend}</p>
+        {list.reasons && <p className="storyReasons">{list.reasons}</p>}
+        {list.walkthrough && onOpenExclusions && <p className="storyLine"><button type="button" className="storyLink" onClick={onOpenExclusions}>{list.walkthrough}</button></p>}
+        <ol className="storyCases" aria-label={L.listRows}>{list.cases.map((item) => <li key={item.id} className="storyCase">
+          <div className="storyCaseText">
+            <p className="storyCaseHead"><strong>{item.label}</strong></p>
+            {item.description && <p className="storyCasePart"><span>{L.description}</span> {item.description}</p>}
+            <p className="storyCasePart"><span>{L.result}</span> {item.result}</p>
+          </div>
+          {onOpenCase && <button type="button" className="storyLink storyCaseOpen" onClick={() => onOpenCase(item.id)} aria-label={`${L.openInFhirData}: ${item.label}`}>{L.openInFhirData}</button>}
+        </li>)}</ol>
+      </div>
+    </section></div>}
+    {overlay?.kind === "rationale" && why && <div className="koOverviewBackdrop storyOverlay" role="presentation"><section className="koOverviewDialog storyListDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-rationale-title">
+      <header><div><span>{L.rationaleKicker}</span><h2 id="ko-story-rationale-title">{text.context?.link}</h2></div><button type="button" onClick={() => setOverlay(null)} aria-label={L.closeRationale}>×</button></header>
+      <div className="storyListBody">
+        <p className="storySourceFile">{why.line ? `${why.file}, line ${why.line}` : why.file}</p>
+        {why.text.split(/\n\s*\n/).map((paragraph: string, index: number) => paragraph.trim() && <p key={index} className="storyRationale">{paragraph.trim()}</p>)}
+      </div>
+    </section></div>}
   </section></div>;
 }

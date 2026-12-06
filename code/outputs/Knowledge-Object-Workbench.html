@@ -1729,15 +1729,18 @@ return Object.freeze({ ROLE_LABELS, STATUS_LABELS, resolveCitation, segmentCitat
 /* KO_STORY_START */
 const KoStory = (() => {
 // "Start here" story for a measure knowledge object: the whole measure as one row of steps, from the
-// test patients to the rate, in plain words. Every number is computed from the KO's own files when the
+// hospital stays to the rate, in plain words. Every number is computed from the KO's own files when the
 // view opens; nothing is typed in. A part whose source is missing is not shown.
-//   - Test patients, stays and the rate: the expected MeasureReports in test/cases/<id>/ (sum of
+//   - Stays, set-aside stays, passes and the rate: the expected MeasureReports in test/cases/<id>/ (sum of
 //     group[0].population[].count; the measure counts hospital stays, so one patient can add 2).
+//   - The lists behind 7, 28, 77 and 33: the same reports, per stay, with each case's number and title from
+//     test/cases/README.txt and its CMS test description from the report (as FHIR DATA shows it).
 //   - Rule files: Library resources in src/library/, the main one being the library the Measure names.
-//   - Kinds of exclusion: walkthrough.exclusions in the KO's library-roles.json.
+//   - Kinds of set-aside: walkthrough.exclusions in the KO's library-roles.json.
 //   - Our run: the recordedResults entry in src/cli/evaluation-config.json for the included terminology.
-// Words that only fit one measure (the question, "got it") come from MEASURE_WORDING, keyed by the
-// Measure resource's name; any other measure gets the generic words.
+//   - The rationale: the Measure resource's own rationale, and the line it sits on in the file.
+// Words that only fit one measure come from MEASURE_WORDING, keyed by the Measure resource's name; any
+// other measure gets the generic words.
 // Pure: no DOM, no React. The standalone edition gets a synced copy (scripts/sync-ko-story.mjs),
 // so this file imports nothing.
 
@@ -1745,20 +1748,45 @@ const STORY_LABELS = Object.freeze({
   button: "Start here",
   dialogKicker: "Story",
   close: "Close story",
-  steps: "From test patients to the rate",
+  steps: "From hospital stays to the rate",
   openCases: "Open the test patients",
-  openRules: "Open the rules",
+  openList: "Open the list",
+  listKicker: "Test patients",
+  closeList: "Close the list",
+  listRows: "Test patients in this group",
+  legend: "A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.",
+  description: "CMS test description (as written):",
+  result: "Result:",
+  openInFhirData: "Open in FHIR DATA",
+  rationaleKicker: "Measure rationale",
+  closeRationale: "Close the rationale",
 });
 
 const MEASURE_WORDING = Object.freeze({
   CMS108FHIRVTEProphylaxis: Object.freeze({
-    question: "Of hospital patients who needed blood-clot prevention, how many got it?",
-    needed: "needed prevention",
-    met: "got it",
-    metNote: "or a documented reason it wasn't needed or given",
+    context: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
+    contextSource: "From the measure's own rationale",
+    question: "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?",
+    unitLine: "We count hospital stays, not people.",
+    windowLine: "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.",
+    stays: "hospital stays",
+    excused: "set aside",
+    checked: "stays checked",
+    met: "passed",
+    notMet: "did not pass",
+    excusedNote: "stay under 2 days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
+    metNote: "prevention given in time, or a recorded reason why not",
+    metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
+    answerKey: "CMS's answer key",
+    footer: "These test patients come with the measure, built to check its rules.",
+    outcomeNote: "The measure checks whether prevention was given, not whether anyone got a clot.",
   }),
 });
-const GENERIC_WORDING = Object.freeze({ question: null, needed: "needed it", met: "met", metNote: null });
+const GENERIC_WORDING = Object.freeze({
+  context: null, contextSource: null, question: null, unitLine: null, windowLine: null,
+  stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
+  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key", footer: null, outcomeNote: null,
+});
 
 const CASE_FILE = /^test\/cases\/([^/]+)\/([^/]+\.json)$/;
 const POPULATIONS = ["initial-population", "denominator", "denominator-exclusion", "numerator"];
@@ -1771,6 +1799,7 @@ function parseJson(text) {
 
 const isCount = (value) => Number.isInteger(value) && value >= 0;
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
 
 // The expected MeasureReport of each case folder (the first one when a folder holds more).
 function expectedReports(paths, read) {
@@ -1839,8 +1868,21 @@ function parseCsv(text) {
   return body.map((cells) => Object.fromEntries(header.map((name, index) => [name, cells[index] ?? ""])));
 }
 
-function measureResource(paths, read) {
-  return paths.filter((path) => /^src\/measure\/[^/]+\.json$/.test(path)).map((path) => parseJson(read(path) ?? "")).find((item) => item?.resourceType === "Measure") ?? null;
+function measureFile(paths, read) {
+  for (const path of paths.filter((item) => /^src\/measure\/[^/]+\.json$/.test(item)).sort()) {
+    const text = read(path) ?? "";
+    const measure = parseJson(text);
+    if (measure?.resourceType === "Measure") return { path, text, measure };
+  }
+  return null;
+}
+
+// The Measure's own rationale, and the line of the file it is written on.
+function rationale(file) {
+  const text = file?.measure?.rationale;
+  if (typeof text !== "string" || !text.trim()) return null;
+  const index = file.text.split(/\r?\n/).findIndex((line) => /^\s*"rationale"\s*:/.test(line));
+  return { text, file: file.path, line: index >= 0 ? index + 1 : null };
 }
 
 function ruleFiles(measure, paths, read) {
@@ -1860,7 +1902,8 @@ function exclusionKinds(paths, read) {
   return null;
 }
 
-// Our recorded run with the included terminology: how many test cases match CMS's answer.
+// Our recorded run with the included terminology: how many test cases match CMS's answer, and the
+// population totals it computed, so the line can say what differs and what rate the run gives.
 function recordedRun(paths, read) {
   const config = parseJson(read(CONFIG_FILE) ?? "");
   const included = config?.includedTerminology?.terminology;
@@ -1869,7 +1912,47 @@ function recordedRun(paths, read) {
   if (!entry || typeof entry.file !== "string" || !paths.includes(entry.file)) return null;
   const rows = parseCsv(read(entry.file) ?? "");
   if (!rows.length || !rows.every((row) => row.match === "yes" || row.match === "no")) return null;
-  return { rows: rows.length, matches: rows.filter((row) => row.match === "yes").length };
+  const sum = (column) => rows.reduce((total, row) => total + Number(row[column]), 0);
+  const totals = (prefix) => Object.fromEntries(POPULATIONS.map((code) => [code, sum(`${prefix}_${code}`)]));
+  const expected = totals("exp"), actual = totals("act");
+  const valid = POPULATIONS.every((code) => isCount(expected[code]) && isCount(actual[code]));
+  return { rows: rows.length, matches: rows.filter((row) => row.match === "yes").length, expected: valid ? expected : null, actual: valid ? actual : null };
+}
+
+// MADiE's index: "Case # <n> - <folder> = <title>".
+function caseIndex(read) {
+  const index = new Map();
+  for (const line of String(read("test/cases/README.txt") ?? "").split(/\r?\n/)) {
+    const match = /^Case # (\d+) - ([0-9A-Za-z-]+) = (.*)$/.exec(line.trim());
+    if (match) index.set(match[2], { number: Number(match[1]), title: match[3].trim() });
+  }
+  return index;
+}
+
+function caseDescription(report) {
+  const extension = (report?.extension ?? []).find((item) => typeof item?.url === "string" && item.url.endsWith("cqfm-testCaseDescription"));
+  return typeof extension?.valueMarkdown === "string" ? extension.valueMarkdown.trim() : "";
+}
+
+const BUCKETS = Object.freeze(["outside", "excused", "met", "notMet"]);
+
+// Where each case's stays land, per stay: set aside, passed, or did not pass (what is left of the
+// denominator). A case with no stay in the measure lands in "outside". Null when a count is missing.
+function caseBuckets(reports, read) {
+  const index = caseIndex(read);
+  const cases = [];
+  for (const [id, report] of reports) {
+    const counts = reportCounts(report);
+    if (!counts) return null;
+    const stays = counts["initial-population"];
+    const excused = counts["denominator-exclusion"], met = counts.numerator;
+    const notMet = counts.denominator - excused - met;
+    if (notMet < 0) return null;
+    const entry = index.get(id);
+    cases.push({ id, number: entry?.number ?? null, title: entry?.title ?? "", description: caseDescription(report), stays, counts: { outside: stays === 0 ? 1 : 0, excused, met, notMet } });
+  }
+  cases.sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.id.localeCompare(b.id));
+  return cases;
 }
 
 // Everything the story shows, as numbers. Null when the KO has no expected MeasureReports.
@@ -1879,70 +1962,144 @@ function buildStoryModel(paths, read) {
   const sums = sumExpected([...reports.values()]);
   const totals = sums?.totals;
   const needed = totals ? totals.denominator - totals["denominator-exclusion"] : 0;
-  // The row reads "stays → minus excused → needed", which only holds when every stay is in the denominator.
+  // The row reads "stays → minus set aside → checked", which only holds when every stay is in the denominator.
   const fraction = totals && totals["initial-population"] === totals.denominator && needed > 0 && totals.numerator <= needed ? {
     stays: totals.denominator,
     excused: totals["denominator-exclusion"],
     needed,
     met: totals.numerator,
+    notMet: needed - totals.numerator,
     rate: totals.numerator / needed,
   } : null;
-  const measure = measureResource(paths, read);
+  const file = measureFile(paths, read);
+  const measure = file?.measure ?? null;
   const wording = (typeof measure?.name === "string" && Object.hasOwn(MEASURE_WORDING, measure.name)) ? MEASURE_WORDING[measure.name] : GENERIC_WORDING;
   return {
     cases: reports.size,
     outside: sums ? sums.outside : null,
     multiStay: sums ? { count: sums.multiStay, allTwo: sums.maxStays <= 2 } : null,
     fraction,
+    buckets: fraction ? caseBuckets(reports, read) : null,
     rules: ruleFiles(measure, paths, read),
     exclusionKinds: exclusionKinds(paths, read),
     run: recordedRun(paths, read),
+    rationale: rationale(file),
     wording,
   };
 }
 
 const wholePercent = (rate) => `${Math.round(rate * 100)}%`;
+// One decimal place, without a trailing ".0" (69.369… → "69.4%", 0.7 → "70%").
+const shortPercent = (rate) => `${Number((rate * 100).toFixed(1))}%`;
+const countWord = (count) => (count === 1 ? "one" : String(count));
 
-// The note under the test patients: who is outside the measure and who has more than one stay.
-function casesNote(model) {
-  const parts = [];
-  if (model.outside) parts.push(model.outside === 1 ? "1 isn't in the measure" : `${model.outside} aren't in the measure`);
+// The note under the stays: the test patients they come from, who never qualifies, and who has two stays.
+// Returned as parts; the part with `open` is a link to that group's list.
+function staysNote(model) {
+  const parts = [{ text: `from ${plural(model.cases, "test patient", "test patients")}` }];
+  const more = [];
+  if (model.outside) more.push({ text: `${model.outside} never ${model.outside === 1 ? "qualifies" : "qualify"}`, open: "outside" });
   if (model.multiStay?.count) {
     const { count, allTwo } = model.multiStay;
-    parts.push(allTwo ? (count === 1 ? "1 has two stays" : `${count} have two stays`) : (count === 1 ? "1 has more than one stay" : `${count} have more than one stay`));
+    more.push({ text: allTwo ? `${count} ${count === 1 ? "has" : "have"} two stays` : `${count} ${count === 1 ? "has" : "have"} more than one stay` });
   }
-  return parts.length ? parts.join("; ") : null;
+  more.forEach((part, index) => { parts.push({ text: index === 0 ? ": " : ", " }, part); });
+  return parts;
 }
 
-// The words, built only from the model. A step's `open` names the view it opens (cases, exclusions, rules).
+// Our run against the answer key. When the run differs only by missing set-aside stays, the line says so
+// and gives the rate the run produces; otherwise it states the match count only.
+function runSentence(model) {
+  const { run, fraction } = model;
+  if (!run) return null;
+  const differ = run.rows - run.matches;
+  const base = differ ? `Our own run matched CMS for ${run.matches} of ${run.rows} patients` : `Our own run matched CMS for all ${run.rows} patients`;
+  const link = differ === 0 ? null : differ === 1 ? "Why one differs" : `Why ${differ} differ`;
+  const { expected, actual } = run;
+  const onlyExcusedDiffers = expected && actual && fraction
+    && POPULATIONS.every((code) => code === "denominator-exclusion" || expected[code] === actual[code])
+    && actual["denominator-exclusion"] < expected["denominator-exclusion"]
+    && expected.denominator === fraction.stays && expected.numerator === fraction.met;
+  if (!differ || !onlyExcusedDiffers) return { text: `${base}.`, link };
+  const missed = expected["denominator-exclusion"] - actual["denominator-exclusion"];
+  const checked = actual.denominator - actual["denominator-exclusion"];
+  const clause = `${countWord(missed)} set-aside ${missed === 1 ? "stay is" : "stays are"} missed, so our run gives ${shortPercent(actual.numerator / checked)}`;
+  return { text: `${base}; ${clause}.`, link };
+}
+
+// The words, built only from the model. A step's `open` names what it opens: a list (outside, excused,
+// met, notMet) or, without the counts, the test patients.
 function storyText(model) {
   if (!model) return null;
-  const { fraction, rules, exclusionKinds: kinds, run, wording } = model;
-  const openExclusions = kinds ? `Open the ${kinds} exclusions` : "Open the exclusions";
-  const steps = [{ key: "cases", number: String(model.cases), label: model.cases === 1 ? "test patient" : "test patients", note: casesNote(model), open: "cases", openLabel: STORY_LABELS.openCases }];
+  const { fraction, rules, wording } = model;
+  const list = (key) => (model.buckets ? key : null);
+  let steps;
   if (fraction) {
-    steps.push(
-      { key: "stays", number: String(fraction.stays), label: fraction.stays === 1 ? "hospital stay" : "hospital stays", note: null, open: null, openLabel: null },
-      { key: "excused", number: `${MINUS} ${fraction.excused}`, name: `${fraction.excused} excused`, label: "excused", note: null, open: "exclusions", openLabel: openExclusions },
-      { key: "needed", number: String(fraction.needed), label: wording.needed, note: null, open: "rules", openLabel: STORY_LABELS.openRules },
-      { key: "met", number: String(fraction.met), label: wording.met, note: wording.metNote, open: "rules", openLabel: STORY_LABELS.openRules },
-      { key: "rate", number: `= ${wholePercent(fraction.rate)}`, label: "", note: `${fraction.met} of ${fraction.needed}`, open: null, openLabel: null },
-    );
+    steps = [
+      { key: "stays", number: String(fraction.stays), label: wording.stays, note: null, noteParts: staysNote(model), open: null },
+      { key: "excused", number: `${MINUS} ${fraction.excused}`, name: `${fraction.excused} ${wording.excused}`, label: wording.excused, note: wording.excusedNote, open: list("excused") },
+      { key: "checked", number: String(fraction.needed), label: wording.checked, note: null, open: null },
+      { key: "met", number: String(fraction.met), label: wording.met, note: wording.metNote, open: list("met"),
+        beside: { key: "notMet", number: String(fraction.notMet), label: wording.notMet, name: `${fraction.notMet} ${wording.notMet}`, open: list("notMet") } },
+      { key: "rate", number: `= ${wholePercent(fraction.rate)}`, label: "", note: `${fraction.met} of ${fraction.needed}`, open: null },
+    ];
+  } else {
+    steps = [{ key: "cases", number: String(model.cases), label: model.cases === 1 ? "test patient" : "test patients", note: null, open: "cases" }];
   }
-  for (const step of steps) step.name ??= step.label ? `${step.number} ${step.label}` : step.number;
-  const differ = run ? run.rows - run.matches : 0;
+  for (const step of [...steps, ...steps.map((item) => item.beside).filter(Boolean)]) {
+    step.name ??= step.label ? `${step.number} ${step.label}` : step.number;
+    step.openLabel = step.open === "cases" ? STORY_LABELS.openCases : step.open ? STORY_LABELS.openList : null;
+  }
+  for (const step of steps) for (const part of step.noteParts ?? []) if (part.open) part.openLabel = `${part.text}. ${STORY_LABELS.openList}`;
+  const run = runSentence(model);
   return {
+    context: model.rationale && wording.context ? { text: wording.context, link: wording.contextSource } : null,
     question: wording.question,
+    unitLine: wording.unitLine,
+    windowLine: wording.windowLine,
     steps,
     rules: rules && `The rules (${plural(rules.main, "measure file", "measure files")} + ${plural(rules.helpers, "shared helper", "shared helpers")} + code lists) decide where each stay lands.`,
-    run: run && {
-      text: differ ? `We ran the rules ourselves: same answer for ${run.matches} of ${run.rows} patients.` : `We ran the rules ourselves: same answer for all ${run.rows} patients.`,
-      link: differ === 0 ? null : differ === 1 ? "Why one differs" : `Why ${differ} differ`,
+    answer: fraction && {
+      text: [`${wording.answerKey}: ${fraction.met} of ${fraction.needed} = ${wholePercent(fraction.rate)}.`, run?.text].filter(Boolean).join(" "),
+      link: run?.link ?? null,
     },
-    caution: fraction && `These are test patients, so ${wholePercent(fraction.rate)} says nothing about real care.`,
+    footer: fraction ? [wording.footer, `${wholePercent(fraction.rate)} describes the test set, not any hospital.`, wording.outcomeNote].filter(Boolean).join(" ") : null,
   };
 }
-return Object.freeze({ STORY_LABELS, MEASURE_WORDING, GENERIC_WORDING, reportCounts, hasStory, sumExpected, parseCsv, buildStoryModel, wholePercent, casesNote, storyText });
+
+// The list behind one group: its heading, the cases in it, and each case's result per stay.
+const BUCKET_WORDS = { excused: "set aside", met: "passed", notMet: "did not pass" };
+function caseResult(item, bucket) {
+  if (bucket === "outside") return "not in the measure";
+  const own = item.counts[bucket];
+  const word = BUCKET_WORDS[bucket];
+  if (item.stays === 1) return `1 stay, ${word}`;
+  if (own === item.stays) return item.stays === 2 ? `2 stays, both ${word}` : `${item.stays} stays, all ${word}`;
+  const others = Object.keys(BUCKET_WORDS).filter((key) => key !== bucket && item.counts[key]);
+  const rest = item.stays - own === 1 && others.length === 1 ? `the other ${BUCKET_WORDS[others[0]]}` : `also ${others.map((key) => `${item.counts[key]} ${BUCKET_WORDS[key]}`).join(", ")}`;
+  return `${own} of ${item.stays} stays, ${word} (${rest})`;
+}
+
+function storyList(model, bucket) {
+  if (!model?.buckets || !BUCKETS.includes(bucket)) return null;
+  const cases = model.buckets.filter((item) => item.counts[bucket] > 0);
+  const stays = cases.reduce((total, item) => total + item.counts[bucket], 0);
+  const patients = plural(cases.length, "test patient", "test patients");
+  const heading = bucket === "outside"
+    ? `${patients} never ${cases.length === 1 ? "qualifies" : "qualify"}`
+    : `${plural(stays, "stay", "stays")} ${BUCKET_WORDS[bucket]} (${patients})`;
+  const kinds = model.exclusionKinds;
+  return {
+    bucket,
+    heading,
+    stays,
+    legend: STORY_LABELS.legend,
+    walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,
+    reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
+    cases: cases.map((item) => ({ id: item.id, label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`, description: item.description, result: caseResult(item, bucket) })),
+  };
+}
+return Object.freeze({ STORY_LABELS, MEASURE_WORDING, GENERIC_WORDING, reportCounts, hasStory, sumExpected, parseCsv, BUCKETS, caseBuckets, buildStoryModel, wholePercent, shortPercent, staysNote, storyText, caseResult, storyList });
 })();
 /* KO_STORY_END */
 /* KO_RULE_FILES_START */
@@ -2133,32 +2290,54 @@ function openKnowledgeForStandalone(objectId){
 }
 function openKoStoryView(objectId){
   const X=KoStory,L=X.STORY_LABELS,e=escapeHtml,read=path=>overrides[key(objectId,path)];
-  const text=X.storyText(X.buildStoryModel(filesForObject(objectId),read));if(!text)return;
-  const can={cases:true,exclusions:Boolean(koRolesModelStandalone(objectId)),rules:true},canRun=hasConfigPanelStandalone(objectId);
-  const step=item=>{const face=`<strong>${e(item.number)}</strong>${item.label?`<span>${e(item.label)}</span>`:""}`;
-    return`<li class="story-step story-step-${e(item.key)}">${item.open&&can[item.open]?`<button type="button" class="story-step-card" data-story-open="${e(item.open)}" aria-label="${e(`${item.name}. ${item.openLabel}`)}">${face}</button>`:`<div class="story-step-card">${face}</div>`}${item.note?`<small class="story-note">${e(item.note)}</small>`:""}</li>`};
+  const model=X.buildStoryModel(filesForObject(objectId),read),text=X.storyText(model);if(!text)return;
+  const canExclusions=Boolean(koRolesModelStandalone(objectId)),canRun=hasConfigPanelStandalone(objectId);
+  const card=(face,extra="")=>{const inner=`<strong>${e(face.number)}</strong>${face.label?`<span>${e(face.label)}</span>`:""}`;
+    return face.open?`<button type="button" class="story-step-card${extra}" data-story-open="${e(face.open)}" aria-label="${e(`${face.name}. ${face.openLabel}`)}">${inner}</button>`:`<div class="story-step-card${extra}">${inner}</div>`};
+  const note=item=>item.noteParts?`<small class="story-note">${item.noteParts.map(part=>part.open?`<button type="button" class="story-link story-note-link" data-story-open="${e(part.open)}" aria-label="${e(part.openLabel)}">${e(part.text)}</button>`:`<span>${e(part.text)}</span>`).join("")}</small>`:(item.note?`<small class="story-note">${e(item.note)}</small>`:"");
+  const step=item=>`<li class="story-step story-step-${e(item.key)}">${item.beside?`<div class="story-fork">${card(item)}${item.note?`<small class="story-note story-fork-note">${e(item.note)}</small>`:""}${card(item.beside," story-step-beside")}</div>`:card(item)+note(item)}</li>`;
   const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";
   backdrop.innerHTML=`<section class="ko-overview-dialog story-dialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-view-title"><header><div><span>${e(L.dialogKicker)}</span><h2 id="ko-story-view-title">${e(objectName(objectId))}</h2></div><button type="button" aria-label="${e(L.close)}">×</button></header><div class="story-body">`
+    +(text.context?`<div class="story-context"><p>${e(text.context.text)}</p><button type="button" class="story-link story-source" data-story-open="rationale">${e(text.context.link)}</button></div>`:"")
     +(text.question?`<p class="story-question">${e(text.question)}</p>`:"")
+    +(text.unitLine||text.windowLine?`<div class="story-unit">${text.unitLine?`<p class="story-line">${e(text.unitLine)}</p>`:""}${text.windowLine?`<p class="story-window">${e(text.windowLine)}</p>`:""}</div>`:"")
     +`<ol class="story-steps" aria-label="${e(L.steps)}">${text.steps.map(step).join("")}</ol>`
     +(text.rules?`<p class="story-line"><button type="button" class="story-link" data-story-open="rules">${e(text.rules)}</button></p>`:"")
-    +(text.run?`<p class="story-line">${e(text.run.text)}${text.run.link&&canRun?` <button type="button" class="story-link" data-story-open="run">${e(text.run.link)}</button>`:""}</p>`:"")
-    +(text.caution?`<p class="story-caution">${e(text.caution)}</p>`:"")
+    +(text.answer?`<p class="story-line">${e(text.answer.text)}${text.answer.link&&canRun?` <button type="button" class="story-link" data-story-open="run">${e(text.answer.link)}</button>`:""}</p>`:"")
+    +(text.footer?`<p class="story-caution">${e(text.footer)}</p>`:"")
     +`</div></section>`;
-  const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};
+  const dialog=backdrop.querySelector("section");
+  const overlay=(kicker,title,closeLabel,body,titleId)=>{const layer=document.createElement("div");layer.className="ko-overview-backdrop story-overlay";
+    layer.innerHTML=`<section class="ko-overview-dialog story-list-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}"><header><div><span>${e(kicker)}</span><h2 id="${titleId}">${e(title)}</h2></div><button type="button" aria-label="${e(closeLabel)}">×</button></header><div class="story-list-body">${body}</div></section>`;
+    layer.querySelector("header button").addEventListener("click",()=>{layer.remove();dialog.querySelector("header button").focus()});
+    dialog.append(layer);layer.querySelector("header button").focus();return layer};
+  const openList=bucket=>{const list=X.storyList(model,bucket);if(!list)return;
+    const row=item=>`<li class="story-case"><div class="story-case-text"><p class="story-case-head"><strong>${e(item.label)}</strong></p>${item.description?`<p class="story-case-part"><span>${e(L.description)}</span> ${e(item.description)}</p>`:""}<p class="story-case-part"><span>${e(L.result)}</span> ${e(item.result)}</p></div><button type="button" class="story-link story-case-open" data-story-case="${e(item.id)}" aria-label="${e(`${L.openInFhirData}: ${item.label}`)}">${e(L.openInFhirData)}</button></li>`;
+    overlay(L.listKicker,list.heading,L.closeList,`<p class="story-legend">${e(list.legend)}</p>`+(list.reasons?`<p class="story-reasons">${e(list.reasons)}</p>`:"")
+      +(list.walkthrough&&canExclusions?`<p class="story-line"><button type="button" class="story-link" data-story-open="exclusions">${e(list.walkthrough)}</button></p>`:"")
+      +`<ol class="story-cases" aria-label="${e(L.listRows)}">${list.cases.map(row).join("")}</ol>`,"ko-story-list-title")};
+  const openRationale=()=>{const why=model.rationale;if(!why)return;
+    overlay(L.rationaleKicker,text.context.link,L.closeRationale,`<p class="story-source-file">${e(why.line?`${why.file}, line ${why.line}`:why.file)}</p>`+why.text.split(/\n\s*\n/).map(part=>part.trim()).filter(Boolean).map(part=>`<p class="story-rationale">${e(part)}</p>`).join(""),"ko-story-rationale-title")};
+  const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()};
+  const escape=event=>{if(event.key!=="Escape")return;const top=[...dialog.querySelectorAll(".story-overlay")].pop();if(top){top.remove();dialog.querySelector("header button").focus()}else close()};
   backdrop.addEventListener("mousedown",event=>{if(event.target===backdrop)close()});
-  backdrop.querySelector("header button").addEventListener("click",close);
+  dialog.querySelector("header button").addEventListener("click",close);
   backdrop.addEventListener("click",event=>{
+    const caseLink=event.target.closest("[data-story-case]");
+    if(caseLink){const caseId=caseLink.dataset.storyCase;close();openFhirDataView(objectId,{caseId});return}
     const target=event.target.closest("[data-story-open]");if(!target)return;
-    const open=target.dataset.storyOpen;close();
+    const open=target.dataset.storyOpen;
+    if(["outside","excused","met","notMet"].includes(open)){openList(open);return}
+    if(open==="rationale"){openRationale();return}
+    close();
     if(open==="cases")openFhirDataView(objectId);
     else if(open==="exclusions")openKoRolesDialogStandalone(objectId,null);
     else if(open==="rules"){if(hasRuleFilesStandalone(objectId))openRuleFilesView(objectId);else openKnowledgeForStandalone(objectId)}
     else if(open==="run")openKoConfigView(objectId,{tab:"limitation"});
   });
-  document.addEventListener("keydown",escape);document.body.append(backdrop);backdrop.querySelector("header button").focus();
+  document.addEventListener("keydown",escape);document.body.append(backdrop);dialog.querySelector("header button").focus();
 }
-document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary .ko-shade-graphic.ko-shade-story{border-color:#1d1d1f;background:#1d1d1f;color:#fff}.ko-object-shade>summary .ko-shade-graphic.ko-shade-story:hover{border-color:#3a3a3c;background:#3a3a3c}.story-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:32px 24px;max-width:1180px;width:100%;margin:0 auto;box-sizing:border-box}.story-question{margin:0;color:#1d1d1f;font-size:28px;font-weight:700;line-height:1.25}.story-steps{display:flex;align-items:flex-start;margin:0;padding:0;list-style:none}.story-step{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}.story-step::before{content:"\\2192" / "";grid-column:1;grid-row:1;align-self:center;padding-left:8px;color:#8e8e93;font-size:24px}.story-step:first-child{column-gap:0}.story-step:first-child::before{content:none}.story-step>*{grid-column:2}.story-step-card{box-sizing:border-box;width:100%;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;text-align:left}button.story-step-card{cursor:pointer}button.story-step-card:hover,button.story-step-card:focus-visible{border-color:#1d1d1f}.story-step-card strong{font-size:34px;font-weight:700;line-height:1;white-space:nowrap}.story-step-card span{color:#3a3a3c;font-size:14px;line-height:1.3}.story-step-rate .story-step-card{justify-content:center;border-color:transparent;background:none}.story-step-rate .story-step-card strong{font-size:44px}.story-note{grid-row:2;margin-top:6px;color:#6e6e73;font-size:12px;line-height:1.35}.story-line{margin:0;color:#1d1d1f;font-size:15px;line-height:1.5}.story-link{padding:0;border:0;background:none;color:#0058b0;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.story-caution{margin:0;color:#3a3a3c;font-size:14px}@media (max-width:860px){.story-steps{flex-direction:column;align-items:stretch;gap:4px}.story-step,.story-step:first-child{grid-template-columns:minmax(0,1fr);column-gap:0}.story-step::before{content:"\\2193" / "";grid-column:1;grid-row:auto;justify-self:start;padding:0 0 4px 16px}.story-step>*{grid-column:1}.story-note{grid-row:auto}}</style>`);
+document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary .ko-shade-graphic.ko-shade-story{border-color:#1d1d1f;background:#1d1d1f;color:#fff}.ko-object-shade>summary .ko-shade-graphic.ko-shade-story:hover{border-color:#3a3a3c;background:#3a3a3c}.story-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:32px 24px;max-width:1180px;width:100%;margin:0 auto;box-sizing:border-box}.story-question{margin:0;color:#1d1d1f;font-size:28px;font-weight:700;line-height:1.25}.story-steps{display:flex;align-items:flex-start;margin:0;padding:0;list-style:none}.story-step{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}.story-step::before{content:"\\2192" / "";grid-column:1;grid-row:1;align-self:center;padding-left:8px;color:#8e8e93;font-size:24px}.story-step:first-child{column-gap:0}.story-step:first-child::before{content:none}.story-step>*{grid-column:2}.story-step-card{box-sizing:border-box;width:100%;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;text-align:left}button.story-step-card{cursor:pointer}button.story-step-card:hover,button.story-step-card:focus-visible{border-color:#1d1d1f}.story-step-card strong{font-size:34px;font-weight:700;line-height:1;white-space:nowrap}.story-step-card span{color:#3a3a3c;font-size:14px;line-height:1.3}.story-step-rate .story-step-card{justify-content:center;border-color:transparent;background:none}.story-step-rate .story-step-card strong{font-size:44px}.story-note{grid-row:2;margin-top:6px;color:#6e6e73;font-size:12px;line-height:1.35}.story-line{margin:0;color:#1d1d1f;font-size:15px;line-height:1.5}.story-link{padding:0;border:0;background:none;color:#0058b0;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.story-caution{margin:0;color:#3a3a3c;font-size:14px}.story-context{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:-8px}.story-context p{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-source{font-size:12px}.story-unit{display:flex;flex-direction:column;gap:2px;margin-top:-8px}.story-window{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-step-excused,.story-step-met{flex-grow:1.6}.story-step-rate{flex:0 0 auto}.story-fork{display:flex;flex-direction:column;gap:6px}.story-step-card.story-step-beside{min-height:0;padding:10px 14px;background:#f5f5f7}.story-step-card.story-step-beside strong{font-size:24px}.story-note-link{font-size:inherit}.story-overlay{z-index:510}.story-list-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:28px 24px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box}.story-legend{margin:0;color:#3a3a3c;font-size:14px;line-height:1.45}.story-reasons{margin:0;color:#1d1d1f;font-size:14px;line-height:1.45}.story-fork .story-fork-note{margin-top:-2px}.story-step-met::before{align-self:start;margin-top:31px}.story-cases{display:flex;flex-direction:column;margin:8px 0 0;padding:0;border-top:1px solid #d2d2d7;list-style:none}.story-case{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:16px;padding:12px 2px;border-bottom:1px solid #d2d2d7}.story-case-text{min-width:0}.story-case-text p{margin:0;overflow-wrap:anywhere}.story-case-head{color:#1d1d1f;font-size:15px;line-height:1.35}.story-case-text .story-case-part{margin-top:3px;color:#1d1d1f;font-size:13px;line-height:1.45}.story-case-part span{color:#6e6e73;font-weight:600}.story-case-open{font-size:13px;white-space:nowrap}.story-source-file{margin:0;color:#8e8e93;font-size:12px;overflow-wrap:anywhere}.story-rationale{margin:0;color:#1d1d1f;font-size:15px;line-height:1.55}@media (max-width:860px){.story-steps{flex-direction:column;align-items:stretch;gap:4px}.story-step,.story-step:first-child{grid-template-columns:minmax(0,1fr);column-gap:0}.story-step::before{content:"\\2193" / "";grid-column:1;grid-row:auto;justify-self:start;padding:0 0 4px 16px}.story-step>*{grid-column:1}.story-note{grid-row:auto}.story-fork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:6px;row-gap:4px}.story-fork>.story-step-card{grid-row:1}.story-fork>.story-fork-note{grid-column:1;grid-row:2;margin-top:0}.story-step-met::before{margin-top:0}.story-case{grid-template-columns:minmax(0,1fr);row-gap:6px}.story-case-open{justify-self:start}}</style>`);
 /* KO_STORY_VIEW_END */
 /* KO_RULE_FILES_VIEW_START: "7 rule files" panel (standalone edition). Words come from the KO's library-roles.json through KoRuleFiles (synced from app/ko-rule-files.js); every value is escaped. */
 function ruleFilesModelStandalone(objectId){const cache=ruleFilesModelStandalone.cache||(ruleFilesModelStandalone.cache=new Map());if(!cache.has(objectId))cache.set(objectId,KoRuleFiles.buildRuleFilesModel(filesForObject(objectId),path=>overrides[key(objectId,path)]));return cache.get(objectId)}
