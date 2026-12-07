@@ -86,7 +86,6 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
     : <span key={index}>{part.text}</span>);
   // Everything after the first view, in this order, under "More about this" (closed by default).
   const more = [
-    text.context && <div key="context" className="storyContext"><p>{text.context.text}</p><button type="button" className="storyLink storySource" onClick={() => setOverlay({ kind: "rationale" })}>{text.context.link}</button></div>,
     text.windowLine && <p key="window" className="storyLine">{text.windowLine}</p>,
     notes.excused && <p key="excused" className="storyLine">{notes.excused}</p>,
     notes.met && <p key="met" className="storyLine">{notes.met}</p>,
@@ -99,6 +98,8 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
   return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog storyDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-view-title" aria-describedby={heading ? "ko-story-view-subtitle" : undefined}>
     <header><div><span>{L.dialogKicker}</span><h2 id="ko-story-view-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="ko-story-view-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
     <div className="storyBody" ref={bodyRef}>
+      {/* Why it matters, small and grey, above the question; its link opens the measure's own rationale. */}
+      {text.context && <div className="storyContext"><p>{text.context.text}</p><button type="button" className="storyLink storySource" onClick={() => setOverlay({ kind: "rationale" })}>{text.context.link}</button></div>}
       {text.question && <p className="storyQuestion">{text.question}</p>}
       {text.unitLine && <div className="storyUnit"><p className="storyLine">{text.unitLine}</p></div>}
       {bar ? <>

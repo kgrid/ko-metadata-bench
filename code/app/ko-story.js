@@ -48,7 +48,9 @@ export const MEASURE_WORDING = Object.freeze({
   CMS108FHIRVTEProphylaxis: Object.freeze({
     context: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
     contextSource: "From the measure's own rationale",
-    // The card's line under the KO name, and the title of the KO's dialogs ({name} is the KO's own name).
+    // The card: the KO's own name as its title, this grey line under it, then the card line. The KO's dialogs
+    // carry the plain title, with the grey line below it ({name} is the KO's own name).
+    cardSubtitle: "CMS108",
     cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
     dialogTitle: "Blood-clot prevention in hospital",
     dialogSubtitle: "CMS108 · {name}",
@@ -78,7 +80,7 @@ export const MEASURE_WORDING = Object.freeze({
   }),
 });
 export const GENERIC_WORDING = Object.freeze({
-  context: null, contextSource: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
+  context: null, contextSource: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
   excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
@@ -493,5 +495,5 @@ export function storyHeading(paths, read, objectName) {
   const name = measureFile(paths, read)?.measure?.name;
   const wording = typeof name === "string" && Object.hasOwn(MEASURE_WORDING, name) ? MEASURE_WORDING[name] : null;
   if (!wording?.dialogTitle || !wording.dialogSubtitle) return null;
-  return { cardLine: wording.cardLine ?? null, title: wording.dialogTitle, subtitle: wording.dialogSubtitle.replace("{name}", objectName) };
+  return { cardSubtitle: wording.cardSubtitle ?? null, cardLine: wording.cardLine ?? null, title: wording.dialogTitle, subtitle: wording.dialogSubtitle.replace("{name}", objectName) };
 }

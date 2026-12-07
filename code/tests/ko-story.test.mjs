@@ -318,6 +318,7 @@ test("the card line and dialog title come only from the wording table, keyed by 
     return X.storyHeading(paths, (path) => path === "src/measure/M.json" ? measure : readFile(path), "Some <KO> name");
   };
   assert.deepEqual(heading("CMS108FHIRVTEProphylaxis"), {
+    cardSubtitle: "CMS108",
     cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
     title: "Blood-clot prevention in hospital",
     subtitle: "CMS108 · Some <KO> name",

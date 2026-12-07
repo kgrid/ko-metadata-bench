@@ -77,6 +77,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       ],
     });
     assert.deepEqual(X.storyHeading(paths, readFile, "VTE Prophylaxis DQM KO"), {
+      cardSubtitle: "CMS108",
       cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
       title: "Blood-clot prevention in hospital",
       subtitle: "CMS108 · VTE Prophylaxis DQM KO",

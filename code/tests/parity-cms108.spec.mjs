@@ -69,14 +69,16 @@ const expectHonestBar = async (bar, { minGap = 10 } = {}) => {
       for (const side of ["right", "bottom"]) expect(part.text[side], `${kind} label inside its segment`).toBeLessThanOrEqual(part.fill[side] + 0.5);
     }
   }
-  // Colours: passed ink, did not pass mid grey, set aside light grey hatched with a dashed edge.
+  // Colours: passed ink, did not pass mid grey, set aside plain light grey (no hatching) with a dashed edge.
   expect([met.fillColor, notMet.fillColor]).toEqual(["rgb(29, 29, 31)", "rgb(174, 174, 178)"]);
-  expect(excused.fillImage).toMatch(/^repeating-linear-gradient\(135deg, rgb\(229, 229, 234\) 0px, rgb\(229, 229, 234\) \d+px, rgb\(245, 245, 247\) \d+px, rgb\(245, 245, 247\) \d+px\)$/);
+  expect([excused.fillColor, excused.fillImage]).toEqual(["rgb(229, 229, 234)", "none"]);
   expect(excused.fillBorder).toBe("dashed");
   // AA contrast for every label on what is behind it.
   if (!met.below) expect(contrast(met.textColor, met.fillColor)).toBeGreaterThanOrEqual(4.5);
   if (!notMet.below) expect(contrast(notMet.textColor, notMet.fillColor)).toBeGreaterThanOrEqual(4.5);
-  if (!excused.below) { expect(excused.textBacking).toBe("rgb(255, 255, 255)"); expect(contrast(excused.textColor, excused.textBacking)).toBeGreaterThanOrEqual(4.5); }
+  // "28 set aside" is printed in ink straight on the grey: no patch behind it.
+  expect(excused.textBacking).toBe("rgba(0, 0, 0, 0)");
+  if (!excused.below) { expect(excused.textColor).toBe("rgb(29, 29, 31)"); expect(contrast(excused.textColor, excused.fillColor)).toBeGreaterThanOrEqual(4.5); }
   return parts;
 };
 
@@ -124,10 +126,12 @@ for (const [edition, url] of [
     await expect(cardLine).toHaveText("How hospitals are checked on preventing blood clots during a hospital stay.");
     // The title is the measure's plain name; the CMS number and KO name sit under it, small and grey (same values as the dialogs).
     const cardTitle = summary.locator(":is(.koShadeTitle, .ko-shade-title)");
-    const cardSubtitle = summary.locator(":scope > strong");
-    await expect(cardTitle).toHaveText("Blood-clot prevention in hospital");
-    await expect(cardSubtitle).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
-    await expect(cardSubtitle).toHaveClass(/koShadeSubtitle|ko-shade-subtitle/);
+    const cardSubtitle = summary.locator(":is(.koShadeSubtitle, .ko-shade-subtitle)");
+    await expect(cardTitle).toHaveText("VTE Prophylaxis DQM KO");
+    await expect(cardSubtitle).toHaveText("CMS108");
+    // The title is the card's name element (the one the acronym hovers attach to).
+    await expect(summary.locator(":scope > strong")).toHaveClass(/koShadeTitle|ko-shade-title/);
+    await expect(summary.locator(":scope > strong")).toHaveCount(1);
     const cardStyle = (locator) => locator.evaluate((element) => { const style = getComputedStyle(element); return [style.color, style.fontSize, style.fontWeight].join(" | "); });
     // Type scale: title 17px, grey line 12px, card line 14px (at most 60ch, no lone last word).
     expect(await cardStyle(cardTitle)).toBe("rgb(29, 29, 31) | 17px | 650");
@@ -141,11 +145,11 @@ for (const [edition, url] of [
       probe.remove();
       return Math.abs(parseFloat(getComputedStyle(element).maxWidth) - sixtyCh) <= 1 && getComputedStyle(element).textWrap.includes("pretty");
     })).toBe(true);
-    await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAccessibleName("Blood-clot prevention in hospital CMS108 · VTE Prophylaxis DQM KO");
-    // The acronym hovers stay on the small line; the title has none.
-    await expect(cardSubtitle.locator(".acronymBubbleAnchor")).toHaveText(["VTE", "DQM"]);
-    await expect(cardTitle.locator(".acronymBubbleAnchor")).toHaveCount(0);
-    await cardSubtitle.locator(".acronymBubbleAnchor").first().hover();
+    await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAccessibleName("VTE Prophylaxis DQM KO, CMS108");
+    // The acronym hovers are on the title; the grey line has none.
+    await expect(cardTitle.locator(".acronymBubbleAnchor")).toHaveText(["VTE", "DQM"]);
+    await expect(cardSubtitle.locator(".acronymBubbleAnchor")).toHaveCount(0);
+    await cardTitle.locator(".acronymBubbleAnchor").first().hover();
     await expect(page.locator("#active-acronym-bubble")).toHaveText("Venous Thromboembolism");
     await page.mouse.move(0, 0);
     await expect(page.locator("#active-acronym-bubble")).toHaveCount(0);
@@ -643,7 +647,7 @@ for (const [edition, url] of [
     expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
     // The card: only the card line, then START HERE and More details; no result sentence, no bar.
     const summary = page.locator("details.koObjectShade, details.ko-object-shade").filter({ hasText: "VTE Prophylaxis DQM KO" }).locator("summary");
-    await expect(summary).toHaveText(/^Blood-clot prevention in hospital\s*CMS108 · VTE Prophylaxis DQM KO\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
+    await expect(summary).toHaveText(/^VTE Prophylaxis DQM KO\s*CMS108\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
     await expect(summary.locator(":is(.koShadeResult, .ko-shade-result, .resultBar, .result-bar)")).toHaveCount(0);
     await expect(summary.getByText(/70%|test patients/)).toHaveCount(0);
     const lineBox = await summary.locator(":is(.koShadeLine, .ko-shade-line)").boundingBox();
@@ -662,7 +666,15 @@ for (const [edition, url] of [
     const storyMore = story.getByRole("button", { name: "More about this", exact: true });
     await expect(storyMore).toHaveAttribute("aria-expanded", "false");
     await expect(storyMore).toHaveText("More about this ▸");
-    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 77 passed 110 stays checked = 70% CMS's answer key, on test patients 138 hospital stays, from 140 test patients 28 set aside 77 passed 33 did not pass 110 stays checked Test patients, not real care. Click any number to see who's in it. More about this ▸");
+    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk. From the measure's own rationale For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 77 passed 110 stays checked = 70% CMS's answer key, on test patients 138 hospital stays, from 140 test patients 28 set aside 77 passed 33 did not pass 110 stays checked Test patients, not real care. Click any number to see who's in it. More about this ▸");
+    // The context line opens the Story, above the question, small and grey, with its link to the rationale.
+    const context = body.locator(":scope > :first-child");
+    await expect(context).toHaveClass(/storyContext|story-context/);
+    await expect(context.locator("p")).toHaveText("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.");
+    await expect(context.getByRole("button")).toHaveText("From the measure's own rationale");
+    expect(await context.locator("p").evaluate((element) => { const style = getComputedStyle(element); return [style.color, style.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 13px");
+    const [contextBox, questionBox] = [await context.boundingBox(), await body.locator(":is(.storyQuestion, .story-question)").boundingBox()];
+    expect(questionBox.y).toBeGreaterThanOrEqual(contextBox.y + contextBox.height - 0.5);
     await expect(story.getByRole("list", { name: "From hospital stays to the rate" })).toHaveCount(0);
     await expect(story.locator(":is(.storySeeWho, .story-see-who)")).toHaveCount(0);
     for (const hidden of [
@@ -688,6 +700,9 @@ for (const [edition, url] of [
     const look = (locator, ...names) => locator.evaluateAll((items, keys) => items.map((item) => keys.map((name) => getComputedStyle(item)[name]).join(" | ")), names);
     await page.mouse.move(0, 0);
     expect(await look(fractionButtons, "cursor", "borderTopColor", "textDecorationLine")).toEqual(Array(2).fill("pointer | rgba(0, 0, 0, 0) | none"));
+    // 77 and 110 carry the acronym hovers' dotted underline, so they read as clickable; "= 70%" does not.
+    expect(await look(fractionButtons.locator("strong"), "textDecorationLine", "textDecorationStyle", "textDecorationColor", "textDecorationThickness")).toEqual(Array(2).fill("underline | dotted | rgb(110, 110, 115) | 1px"));
+    expect(await look(fraction.locator(":is(.storyFractionResult, .story-fraction-result) strong"), "textDecorationLine")).toEqual(["none"]);
     await fractionButtons.nth(1).hover();
     expect(await look(fractionButtons.nth(1), "borderTopColor", "backgroundColor")).toEqual(["rgb(29, 29, 31) | rgb(255, 255, 255)"]);
     await page.mouse.move(0, 0);
@@ -731,7 +746,6 @@ for (const [edition, url] of [
     await expect(storyMore).toHaveAttribute("aria-expanded", "true");
     await expect(storyMore).toHaveText("More about this ▾");
     await expect(story.locator(`#${await storyMore.getAttribute("aria-controls")} > *`)).toHaveText([
-      "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk. From the measure's own rationale",
       "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
       "28 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.",
       "77 passed: prevention given in time, or a recorded reason why not.",
@@ -868,13 +882,14 @@ for (const [edition, url] of [
     await page.setViewportSize({ width: 600, height: 1000 });
     await openStory();
     const narrow = await expectHonestBar(resultBar, { minGap: 12 });
-    expect(narrow.excused.below, "at 600px \"28 set aside\" moves under its block").toBe(true);
+    expect(narrow.excused.below, "at 600px \"28 set aside\" fits on its plain block").toBe(false);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
     expect(await sideways(resultBar)).toBeLessThanOrEqual(0);
     // Narrower still, the labels that no longer fit move under their segments, whole.
     await page.setViewportSize({ width: 360, height: 1000 });
     const narrowest = await expectHonestBar(resultBar, { minGap: 12 });
     expect(narrowest.notMet.below).toBe(true);
+    expect(narrowest.excused.below, "at 360px \"28 set aside\" moves under its block").toBe(true);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 600, height: 1000 });
     await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
