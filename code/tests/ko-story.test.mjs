@@ -131,12 +131,19 @@ test("each list holds the cases with a stay in that group, per stay, with case n
   assert.deepEqual(["outside", "excused", "met", "notMet"].map((bucket) => list(bucket).heading), [
     "1 test patient never qualifies", "1 stay set aside (1 test patient)", "2 stays passed (2 test patients)", "1 stay did not pass (1 test patient)",
   ]);
-  assert.deepEqual(list("met").cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", "1 stay, passed"], ["#12 · NUMERPass two stays", "1 of 2 stays, passed (the other did not pass)"]]);
+  // "Result" only where it adds something: a case with 2 stays, or a stay that landed against its test-name prefix.
+  assert.deepEqual(list("met").cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", null], ["#12 · NUMERPass two stays", "1 of 2 stays, passed (the other did not pass)"]]);
   assert.deepEqual(list("notMet").cases.map((item) => [item.label, item.result]), [["#12 · NUMERPass two stays", "1 of 2 stays, did not pass (the other passed)"]]);
-  assert.deepEqual(list("outside").cases.map((item) => [item.label, item.result]), [["#14 · IPFail", "not in the measure"]]);
+  assert.deepEqual(list("outside").cases.map((item) => [item.label, item.result]), [["#14 · IPFail", null]]);
+  // The wording a single-stay row would carry, still computed the same way.
+  const one = model.buckets.find((item) => item.title === "NUMERPass one");
+  assert.deepEqual([X.caseResult(one, "met"), X.caseResult(one, "checked"), X.caseResult(model.buckets.find((item) => item.title === "IPFail"), "outside")], ["1 stay, passed", "1 stay, passed", "not in the measure"]);
   assert.deepEqual(["outside", "excused", "met", "notMet"].map((bucket) => list(bucket).backLabel), ["← Back to 1 never qualifies", "← Back to 1 set aside", "← Back to 2 passed", "← Back to 1 did not pass"]);
   assert.equal(list("met").cases[0].description, "Case one, as CMS wrote it");
-  assert.equal(list("met").legend, "A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.");
+  // Every title here has a test-name prefix, so the lists are grouped and the legend is one line.
+  assert.equal(list("met").legend, "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
+  assert.equal(list("met").descriptionsNote, "Descriptions are the test cases' own words.");
+  assert.equal(list("outside").descriptionsNote, null, "no description in the list, no note");
   assert.equal(list("excused").walkthrough, "See the 3 kinds of set-aside, with the exact rules");
   assert.equal(list("met").walkthrough, null);
   assert.equal(X.storyList(build({ roles: false }), "excused").walkthrough, null);
@@ -144,12 +151,53 @@ test("each list holds the cases with a stay in that group, per stay, with case n
   assert.equal(X.storyList(model, "nope"), null);
 });
 
+test("each list is grouped by the test-name prefix of its titles, computed, with counts that add up to its patients", () => {
+  // Spellings: IPP for IP and DENX for DENEX; a title without a known prefix goes last, under "Other tests".
+  const { paths, read: readFile } = fixture();
+  const readme = "Case # 11 - c1 = NUMERFail one\nCase # 12 - c2 = NUMERPass two stays\nCase # 13 - c3 = DENXPass spelled\nCase # 14 - c4 = IPPFail\nCase # 15 - c5 = Something else\n";
+  const extra = { "test/cases/c5/Patient-c5.json": JSON.stringify({ resourceType: "Patient", id: "c5" }), "test/cases/c5/MeasureReport-c5.json": report([1, 1, 0, 0]) };
+  const model = X.buildStoryModel([...paths, ...Object.keys(extra)], (path) => path === "test/cases/README.txt" ? readme : extra[path] ?? readFile(path));
+  assert.deepEqual(["IPPass", "IPPFail", "DENXPass", "DENEXFail", "NUMERPass", "Something", "NUMERpass", ""].map((title) => X.testPrefix(title)?.key ?? null), ["IPPass", "IPFail", "DENEXPass", "DENEXFail", "NUMERPass", null, null, null]);
+  const groups = (bucket) => X.storyList(model, bucket).groups.map((group) => [group.heading, group.line, group.cases.map((item) => item.label)]);
+  assert.deepEqual(groups("outside"), [["Testing who's in the measure (IPFail): 1", "Built to stay out of the measure. Never qualified.", ["#14 · IPPFail"]]]);
+  assert.deepEqual(groups("excused"), [["Testing the set-aside rules (DENEXPass): 1", "Built so a set-aside rule applies. Set aside.", ["#13 · DENXPass spelled"]]]);
+  // c1 (NUMERFail) passed: against its prefix, so its group line counts what landed here and the row shows its result.
+  assert.deepEqual(groups("met"), [
+    ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. Passed.", ["#12 · NUMERPass two stays"]],
+    ["Testing the ways to pass (NUMERFail): 1", "Built so no way to pass applies. 1 of its 1 stays passed.", ["#11 · NUMERFail one"]],
+  ]);
+  assert.deepEqual(groups("notMet"), [
+    ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays didn't pass.", ["#12 · NUMERPass two stays"]],
+    ["Other tests: 1", null, ["#15 · Something else"]],
+  ]);
+  const met = X.storyList(model, "met");
+  assert.equal(met.cases.find((item) => item.label.startsWith("#11 ")).result, "1 stay, passed", "landed against its prefix: the result is shown");
+  const notMet = X.storyList(model, "notMet");
+  assert.equal(notMet.cases.find((item) => item.label.startsWith("#15 ")).result, "1 stay, did not pass", "no prefix to compare with: the result is shown");
+  // Spelled another way: a note on that row only, in the generic words (CMS108's own words are checked on its data).
+  assert.deepEqual(X.storyList(model, "excused").cases.map((item) => item.spelling), ["The title spells it DENXPass."]);
+  assert.deepEqual(X.storyList(model, "outside").cases.map((item) => item.spelling), ["The title spells it IPPFail."]);
+  assert.deepEqual(met.cases.map((item) => item.spelling), [null, null]);
+  // Counts add up to each list's patients; every row is in exactly one group.
+  for (const bucket of X.LISTS) {
+    const list = X.storyList(model, bucket);
+    assert.equal(list.groups.reduce((total, group) => total + group.count, 0), list.cases.length, bucket);
+    assert.deepEqual(list.groups.flatMap((group) => group.cases.map((item) => item.id)).sort(), list.cases.map((item) => item.id).sort(), bucket);
+  }
+  // No title with a prefix: no groups, and the full legend.
+  const plain = X.buildStoryModel(paths, (path) => path === "test/cases/README.txt" ? "Case # 11 - c1 = one\nCase # 12 - c2 = two\n" : readFile(path));
+  assert.equal(X.storyList(plain, "met").groups, null);
+  assert.match(X.storyList(plain, "met").legend, /^A test name's first part says what it tests/);
+  assert.deepEqual(X.storyList(plain, "met").cases.map((item) => item.result), ["1 stay, passed", "1 of 2 stays, passed (the other did not pass)"]);
+});
+
 test("the checked list holds passed and did not pass together, per stay", () => {
   const list = X.storyList(build(), "checked");
   assert.equal(list.heading, "3 checked (2 test patients)");
   assert.equal(list.backLabel, "← Back to 3 checked");
   assert.equal(list.stays, 3);
-  assert.deepEqual(list.cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", "1 stay, passed"], ["#12 · NUMERPass two stays", "2 stays: 1 passed, 1 did not pass"]]);
+  assert.deepEqual(list.cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", null], ["#12 · NUMERPass two stays", "2 stays: 1 passed, 1 did not pass"]]);
+  assert.deepEqual(list.groups.map((group) => [group.heading, group.line]), [["Testing the ways to pass (NUMERPass): 2", "Built so a way to pass applies. 3 checked: 2 passed, 1 didn't pass."]]);
   assert.deepEqual(X.LISTS, [...X.BUCKETS, "checked"]);
 });
 

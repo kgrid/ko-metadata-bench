@@ -128,8 +128,45 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(result("notMet", 96), "1 of 2 stays, did not pass (the other passed)");
     assert.equal(result("excused", 97), "1 of 2 stays, set aside (the other passed)");
     assert.equal(result("met", 97), "1 of 2 stays, passed (the other set aside)");
-    assert.equal(result("excused", 128), "1 stay, set aside");
-    assert.equal(result("outside", 5), "not in the measure");
+    // Ordinary single-stay rows carry no result line (their group says it).
+    assert.equal(result("excused", 128), null);
+    assert.equal(result("outside", 5), null);
+    assert.equal(result("notMet", 114), null);
+    // Exactly the rows with a result line: the cases with 2 stays.
+    const withResult = (bucket) => lists[bucket].cases.filter((entry) => entry.result).map((entry) => entry.label.split(" · ")[0]);
+    assert.deepEqual(X.BUCKETS.map(withResult), [[], ["#97"], ["#95", "#96", "#97"], ["#96", "#125", "#126"]]);
+    // Grouped by test name, computed from the titles; every group line, and counts that add up to the list's patients.
+    const groups = (bucket) => lists[bucket].groups.map((group) => [group.heading, group.line]);
+    assert.deepEqual(groups("outside"), [["Testing who's in the measure (IPFail): 7", "Built to stay out of the measure. Never qualified."]]);
+    assert.deepEqual(groups("excused"), [
+      ["Testing the set-aside rules (DENEXPass): 27", "Built so a set-aside rule applies. Set aside."],
+      ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays was set aside."],
+    ]);
+    assert.deepEqual(groups("met"), [["Testing the ways to pass (NUMERPass): 76", "Built so a way to pass applies. Passed."]]);
+    assert.deepEqual(groups("notMet"), [
+      ["Testing who's in the measure (IPPass): 3", "Built to be in the measure. Checked, and didn't pass."],
+      ["Testing the set-aside rules (DENEXFail): 12", "Built so a set-aside rule does not apply. Checked, and didn't pass."],
+      ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays didn't pass."],
+      ["Testing the ways to pass (NUMERFail): 15", "Built so no way to pass applies. Checked, and didn't pass."],
+    ]);
+    for (const bucket of X.BUCKETS) {
+      assert.equal(lists[bucket].groups.reduce((total, group) => total + group.count, 0), lists[bucket].cases.length, bucket);
+      assert.deepEqual(lists[bucket].groups.flatMap((group) => group.cases.map((entry) => entry.id)).sort(), lists[bucket].cases.map((entry) => entry.id).sort(), bucket);
+      assert.equal(lists[bucket].legend, "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
+      assert.equal(lists[bucket].descriptionsNote, "Descriptions are CMS's own words.");
+    }
+    // #96 sits in its own prefix's group in both lists it has a stay in; #128 is in the DENEXPass group with its title as written.
+    const groupOf = (bucket, number) => lists[bucket].groups.find((group) => group.cases.some((entry) => entry.label.startsWith(`#${number} `)))?.key;
+    assert.deepEqual([groupOf("met", 96), groupOf("notMet", 96), groupOf("excused", 97), groupOf("excused", 128)], ["NUMERPass", "NUMERPass", "NUMERPass", "DENEXPass"]);
+    const row128 = lists.excused.cases.find((entry) => entry.label.startsWith("#128 "));
+    assert.equal(row128.label, "#128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
+    assert.equal(row128.spelling, "CMS's title spells it DENXPass.");
+    assert.deepEqual(X.BUCKETS.map((bucket) => lists[bucket].cases.filter((entry) => entry.spelling).map((entry) => entry.label.split(" · ")[0])), [[], ["#128"], [], []]);
+    // Rows in a group run by case number.
+    for (const bucket of X.BUCKETS) for (const group of lists[bucket].groups) {
+      const numbers = group.cases.map((entry) => Number(entry.label.slice(1).split(" ")[0]));
+      assert.deepEqual(numbers, [...numbers].sort((a, b) => a - b), `${bucket} ${group.key}`);
+    }
     const item = lists.notMet.cases.find((entry) => entry.label.startsWith("#114 "));
     assert.equal(item.label, "#114 · NUMERFail INR30");
     assert.equal(item.description, ">18, LOS<120 day.Lab INR=3.0", "the description FHIR DATA shows, as written");
@@ -152,10 +189,20 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(list.heading, `110 stays checked (${checked.size} test patients)`);
     assert.equal(list.backLabel, "← Back to 110 stays checked");
     const result = (number) => list.cases.find((item) => item.label.startsWith(`#${number} `))?.result;
-    assert.equal(result(114), "1 stay, did not pass");
+    assert.equal(result(114), null, "a single stay as its prefix expects: no result line");
     assert.equal(result(96), "2 stays: 1 passed, 1 did not pass");
     assert.equal(result(97), "2 stays: 1 passed, 1 set aside");
     assert.equal(result(128), undefined, "a set-aside stay is not checked");
+    assert.deepEqual(list.cases.filter((item) => item.result).map((item) => item.label.split(" · ")[0]).sort(), ["#125", "#126", "#95", "#96", "#97"]);
+    assert.deepEqual(list.groups.map((group) => [group.heading, group.line]), [
+      ["Testing who's in the measure (IPPass): 3", "Built to be in the measure. 3 checked: 0 passed, 3 didn't pass."],
+      ["Testing the set-aside rules (DENEXFail): 12", "Built so a set-aside rule does not apply. 12 checked: 0 passed, 12 didn't pass."],
+      ["Testing the ways to pass (NUMERPass): 76", "Built so a way to pass applies. 78 checked: 77 passed, 1 didn't pass."],
+      ["Testing the ways to pass (NUMERFail): 15", "Built so no way to pass applies. 17 checked: 0 passed, 17 didn't pass."],
+    ]);
+    assert.equal(list.groups.reduce((total, group) => total + group.count, 0), checked.size, "group counts add up to the list's patients");
+    const checkedStays = list.groups.map((group) => Number(group.line.match(/(\d+) checked:/)[1]));
+    assert.equal(checkedStays.reduce((total, value) => total + value, 0), 110, "and the stays in the group lines add up to 110");
   });
 
   test(`${name}: the result bar and the card sentence, from the counts; every 70% says "test patients" in the same line`, () => {

@@ -25,7 +25,9 @@ export const STORY_LABELS = Object.freeze({
   closeList: "Close the list",
   listRows: "Test patients in this group",
   legend: "A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.",
-  description: "CMS test description (as written):",
+  // Once a list is grouped by test name, the group headings carry the meaning and the legend is one line.
+  legendShort: "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.",
+  otherTests: "Other tests",
   result: "Result:",
   openInFhirData: "Open in FHIR DATA",
   rationaleKicker: "Measure rationale",
@@ -68,6 +70,9 @@ export const MEASURE_WORDING = Object.freeze({
     metNote: "prevention given in time, or a recorded reason why not",
     metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
     answerKey: "CMS's answer key, on test patients",
+    // The Story's lists: one line above the rows, and a row's note when its title spells the test-name prefix another way.
+    descriptionsNote: "Descriptions are CMS's own words.",
+    titleSpelling: "CMS's title spells it {prefix}.",
     // The card's result sentence ({patients}, {met}, {checked}, {rate} are computed).
     resultLine: "On CMS's {patients} test patients: {met} of {checked} checked stays passed ({rate}).",
     footer: "These test patients come with the measure, built to check its rules.",
@@ -82,7 +87,7 @@ export const MEASURE_WORDING = Object.freeze({
 export const GENERIC_WORDING = Object.freeze({
   context: null, contextSource: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
-  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
+  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Descriptions are the test cases' own words.", titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
 });
 
@@ -421,6 +426,40 @@ export function caseResult(item, bucket) {
   return `${own} of ${item.stays} stays, ${word} (${rest})`;
 }
 
+// Test names start with the population they test and whether the case should land in it: "DENEXFail …" tests
+// the set-aside rules and should not be set aside. Spellings seen in test titles: IP or IPP, DENEX or DENX.
+const TEST_PREFIX = /^(IPP?|DENE?X|NUMER)(Pass|Fail)$/;
+export const TEST_GROUPS = Object.freeze({
+  IP: Object.freeze({ heading: "Testing who's in the measure", Pass: "Built to be in the measure.", Fail: "Built to stay out of the measure." }),
+  DENEX: Object.freeze({ heading: "Testing the set-aside rules", Pass: "Built so a set-aside rule applies.", Fail: "Built so a set-aside rule does not apply." }),
+  NUMER: Object.freeze({ heading: "Testing the ways to pass", Pass: "Built so a way to pass applies.", Fail: "Built so no way to pass applies." }),
+});
+const GROUP_ORDER = ["IPPass", "IPFail", "DENEXPass", "DENEXFail", "NUMERPass", "NUMERFail"];
+// Where a test's stays should land, by its prefix (Pass: in that population; Fail: not in it).
+const EXPECTED_LISTS = Object.freeze({
+  IPPass: ["excused", "met", "notMet"], IPFail: ["outside"],
+  DENEXPass: ["excused"], DENEXFail: ["met", "notMet"],
+  NUMERPass: ["met"], NUMERFail: ["notMet"],
+});
+// A group's grey line ends with where its stays landed in this list, when that is what the prefix expects.
+const LANDED = Object.freeze({ outside: "Never qualified.", excused: "Set aside.", met: "Passed.", notMet: "Checked, and didn't pass." });
+const LANDED_SOME = Object.freeze({ excused: ["was set aside", "were set aside"], met: ["passed", "passed"], notMet: ["didn't pass", "didn't pass"] });
+
+// The test-name prefix of a case's title, or null: { population, outcome, key, written }.
+export function testPrefix(title) {
+  const written = String(title ?? "").trim().split(/\s+/)[0] ?? "";
+  const match = written.match(TEST_PREFIX);
+  if (!match) return null;
+  const population = match[1].startsWith("IP") ? "IP" : match[1].startsWith("DEN") ? "DENEX" : "NUMER";
+  return { population, outcome: match[2], key: `${population}${match[2]}`, written };
+}
+
+// True when every stay of the case landed where its prefix says it should.
+function landsAsExpected(item, prefix) {
+  const expected = EXPECTED_LISTS[prefix.key];
+  return Object.entries(item.counts).every(([bucket, count]) => count === 0 || expected.includes(bucket));
+}
+
 // The lists the Story opens: one per bucket, plus "checked" (passed and did not pass together, the fraction's 110).
 export const LISTS = Object.freeze([...BUCKETS, "checked"]);
 export function storyList(model, bucket) {
@@ -437,15 +476,54 @@ export function storyList(model, bucket) {
   const kinds = model.exclusionKinds;
   // The list's short name, as its number reads on the Story ("33 did not pass"), for FHIR DATA's way back.
   const short = bucket === "outside" ? `${cases.length} never ${cases.length === 1 ? "qualifies" : "qualify"}` : `${stays} ${word}`;
+  // Each row; "Result" only when it says more than the group does (2 stays, or a stay that landed against its prefix).
+  const rows = cases.map((item) => {
+    const prefix = testPrefix(item.title);
+    const plain = prefix && item.stays <= 1 && landsAsExpected(item, prefix);
+    return {
+      id: item.id,
+      number: item.number,
+      label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`,
+      description: item.description,
+      result: plain ? null : caseResult(item, bucket),
+      spelling: prefix && prefix.written !== prefix.key ? model.wording.titleSpelling?.replace("{prefix}", prefix.written) ?? null : null,
+      prefix,
+    };
+  });
+  // Grouped by test-name prefix (when any title has one), in the order IP, DENEX, NUMER, Pass before Fail; the rest last.
+  const groups = rows.some((row) => row.prefix) ? [...GROUP_ORDER, null].map((key) => {
+    const members = rows.filter((row) => (row.prefix?.key ?? null) === key)
+      .sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
+    if (!members.length) return null;
+    const items = members.map((row) => cases.find((item) => item.id === row.id));
+    const count = (key2) => items.reduce((total, item) => total + item.counts[key2], 0);
+    let line = null;
+    if (key) {
+      const [population, outcome] = [key.replace(/(Pass|Fail)$/, ""), key.endsWith("Pass") ? "Pass" : "Fail"];
+      const built = TEST_GROUPS[population][outcome];
+      if (bucket === "checked") {
+        line = `${built} ${count("met") + count("notMet")} checked: ${count("met")} passed, ${count("notMet")} didn't pass.`;
+      } else if (EXPECTED_LISTS[key].includes(bucket)) {
+        line = `${built} ${LANDED[bucket]}`;
+      } else {
+        const own = count(bucket), all = items.reduce((total, item) => total + item.stays, 0);
+        line = `${built} ${own} of ${items.length === 1 ? "its" : "their"} ${all} stays ${LANDED_SOME[bucket][own === 1 ? 0 : 1]}.`;
+      }
+    }
+    const heading = key ? `${TEST_GROUPS[key.replace(/(Pass|Fail)$/, "")].heading} (${key}): ${members.length}` : `${STORY_LABELS.otherTests}: ${members.length}`;
+    return { key, heading, line, count: members.length, cases: members };
+  }).filter(Boolean) : null;
   return {
     bucket,
     heading,
     backLabel: `${STORY_LABELS.backTo} ${short}`,
     stays,
-    legend: STORY_LABELS.legend,
+    legend: groups ? STORY_LABELS.legendShort : STORY_LABELS.legend,
+    descriptionsNote: rows.some((row) => row.description) ? model.wording.descriptionsNote ?? null : null,
     walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,
     reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
-    cases: cases.map((item) => ({ id: item.id, label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`, description: item.description, result: caseResult(item, bucket) })),
+    cases: rows,
+    groups,
   };
 }
 

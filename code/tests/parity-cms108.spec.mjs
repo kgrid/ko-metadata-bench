@@ -789,8 +789,15 @@ for (const [edition, url] of [
       await story.getByRole("button", { name: button, exact: true }).click();
       const list = page.getByRole("dialog", { name: heading, exact: true });
       await expect(list).toBeVisible();
-      await expect(list.getByText("A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.", { exact: true })).toBeVisible();
-      await expect(list.getByRole("list", { name: "Test patients in this group" }).locator(":scope > li")).toHaveCount(rows);
+      await expect(list.locator(".storyLegend, .story-legend")).toHaveText("Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
+      // One line about the descriptions, under the legend; no per-row label.
+      await expect(list.locator(".storyDescriptionsNote, .story-descriptions-note")).toHaveText("Descriptions are CMS's own words.");
+      await expect(list.getByText("CMS test description", { exact: false })).toHaveCount(0);
+      await expect(list.locator(":is(.storyCases, .story-cases) > li")).toHaveCount(rows);
+      // Grouped by test name: each row in one group, and the group counts add up to the list's patients.
+      const counts = await list.locator(":is(.storyCaseGroup, .story-case-group)").evaluateAll((groups) => groups.map((group) => ({ said: Number(group.querySelector("h3").textContent.match(/: (\d+)$/)[1]), rows: group.querySelectorAll(":scope > ol > li").length })));
+      expect(counts.every((group) => group.said === group.rows)).toBe(true);
+      expect(counts.reduce((total, group) => total + group.rows, 0)).toBe(rows);
       await expect(list.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true })).toHaveCount(heading.startsWith("28 ") ? 1 : 0);
       expect(await sideways(list.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
       // "← Back to Story" sits first in the list; it closes the list, like Escape.
@@ -808,17 +815,43 @@ for (const [edition, url] of [
     const legendBox = await passed.locator(".storyLegend, .story-legend").boundingBox();
     expect(reasonsBox.y).toBeGreaterThanOrEqual(legendBox.y + legendBox.height - 1);
     const twoStays = passed.locator(":is(.storyCase, .story-case)").filter({ hasText: "#96 · NUMERPass TestMultipleOccur1inDen1inNum" });
-    await expect(twoStays.locator(":is(.storyCasePart, .story-case-part)").last()).toHaveText("Result: 1 of 2 stays, passed (the other did not pass)");
+    await expect(twoStays.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["Result: 1 of 2 stays, passed (the other did not pass)"]);
+    // "Result" only on the rows where it adds something: here the 3 cases with 2 stays.
+    expect(await passed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCasePart, .story-case-part)") }).evaluateAll((rows) => rows.map((row) => row.querySelector("strong").textContent.split(" · ")[0]))).toEqual(["#95", "#96", "#97"]);
     await passed.getByRole("button", { name: "Close the list", exact: true }).click();
     await expect(passed).toHaveCount(0);
     await expect(story).toBeVisible();
 
-    // "Open in FHIR DATA" lands on that case.
+    // The 33 list, grouped by test name: a heading with its count and one grey line per group, in this order.
     await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
     const failed = page.getByRole("dialog", { name: "33 stays did not pass (31 test patients)", exact: true });
+    const groupFacts = (dialog) => dialog.locator(":is(.storyCaseGroup, .story-case-group)").evaluateAll((groups) => groups.map((group) => [group.querySelector("h3").textContent, group.querySelector(":scope > p")?.textContent ?? null, group.getAttribute("aria-label")]));
+    expect(await groupFacts(failed)).toEqual([
+      ["Testing who's in the measure (IPPass): 3", "Built to be in the measure. Checked, and didn't pass.", "Testing who's in the measure (IPPass): 3"],
+      ["Testing the set-aside rules (DENEXFail): 12", "Built so a set-aside rule does not apply. Checked, and didn't pass.", "Testing the set-aside rules (DENEXFail): 12"],
+      ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays didn't pass.", "Testing the ways to pass (NUMERPass): 1"],
+      ["Testing the ways to pass (NUMERFail): 15", "Built so no way to pass applies. Checked, and didn't pass.", "Testing the ways to pass (NUMERFail): 15"],
+    ]);
+    const groupStyle = await failed.locator(":is(.storyCaseGroup, .story-case-group)").first().evaluate((group) => [group.querySelector("h3"), group.querySelector(":scope > p")].map((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize, css.fontWeight].join(" | "); }));
+    expect(groupStyle).toEqual(["rgb(29, 29, 31) | 15px | 650", "rgb(110, 110, 115) | 13px | 400"]);
+    expect(await failed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCasePart, .story-case-part)") }).evaluateAll((rows) => rows.map((row) => [row.querySelector("strong").textContent.split(" · ")[0], row.querySelector(":is(.storyCasePart, .story-case-part)").textContent]))).toEqual([
+      ["#96", "Result: 1 of 2 stays, did not pass (the other passed)"], ["#125", "Result: 2 stays, both did not pass"], ["#126", "Result: 2 stays, both did not pass"],
+    ]);
+    // A single-stay row: its title, then CMS's description small and grey; no result line.
     const inr = failed.locator(":is(.storyCase, .story-case)").filter({ hasText: "#114 · NUMERFail INR30" });
-    await expect(inr.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["CMS test description (as written): >18, LOS<120 day.Lab INR=3.0", "Result: 1 stay, did not pass"]);
-    await inr.getByRole("button", { name: "Open in FHIR DATA: #114 · NUMERFail INR30", exact: true }).click();
+    await expect(inr.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText([">18, LOS<120 day.Lab INR=3.0"]);
+    await expect(inr.locator(":is(.storyCasePart, .story-case-part)")).toHaveCount(0);
+    expect(await inr.locator(":is(.storyCaseDescription, .story-case-description)").evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
+    // The whole row opens the case (its button reaches over the row); one real control, named for the case.
+    await expect(inr.getByRole("button")).toHaveCount(1);
+    expect(await inr.evaluate((row) => getComputedStyle(row).cursor)).toBe("pointer");
+    // Over the description (and anywhere else in the row) the pointer is on the row's button.
+    await inr.scrollIntoViewIfNeeded();
+    const onDescription = await inr.locator(":is(.storyCaseDescription, .story-case-description)").evaluate((element) => { const box = element.getBoundingClientRect(); const x = box.left + 20, y = box.top + box.height / 2; return { x, y, hit: document.elementFromPoint(x, y)?.getAttribute("aria-label") }; });
+    expect(onDescription.hit).toBe("Open in FHIR DATA: #114 · NUMERFail INR30");
+    await page.mouse.move(onDescription.x, onDescription.y);
+    expect(await inr.evaluate((row) => getComputedStyle(row).backgroundColor)).toBe("rgb(255, 255, 255)");
+    await page.mouse.click(onDescription.x, onDescription.y);
     const fhir = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(story).toHaveCount(0);
@@ -841,9 +874,19 @@ for (const [edition, url] of [
     await expect(failed).toHaveCount(0);
     await closeAll();
 
-    // The 28 list links to the 6 kinds of set-aside.
+    // The 28 list: its groups, and #128 in the DENEXPass group, its title as CMS wrote it, with a small grey note.
     await openStory();
     await story.getByRole("button", { name: "28 set aside, not checked. Open the list", exact: true }).click();
+    const setAside = page.getByRole("dialog", { name: "28 stays set aside (28 test patients)", exact: true });
+    expect((await groupFacts(setAside)).map(([heading, line]) => [heading, line])).toEqual([
+      ["Testing the set-aside rules (DENEXPass): 27", "Built so a set-aside rule applies. Set aside."],
+      ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays was set aside."],
+    ]);
+    const row128 = setAside.locator(":is(.storyCaseGroup, .story-case-group)").first().locator(":is(.storyCase, .story-case)").filter({ hasText: "#128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" });
+    await expect(row128.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText(["SCIP_ principal GenSurg with procedure datetime DuringEnc", "CMS's title spells it DENXPass."]);
+    expect(await row128.locator(":is(.storyCaseDescription, .story-case-description)").last().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
+    await expect(setAside.getByText(/spells it/)).toHaveCount(1);
+    await expect(setAside.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["Result: 1 of 2 stays, set aside (the other passed)"]);
     await page.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true }).click();
     await expect(story).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" }).getByRole("navigation", { name: "Walkthrough" })).toBeVisible();
@@ -910,7 +953,13 @@ for (const [edition, url] of [
     await openCase.scrollIntoViewIfNeeded();
     const listScroll = await listBody.evaluate((element) => element.scrollTop);
     expect(listScroll).toBeGreaterThan(0);
-    await openCase.click();
+    // By keyboard: the row's own button takes focus and Enter opens the case.
+    await openCase.focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(openCase).toBeFocused();
+    expect(await openCase.evaluate((element) => { const row = element.closest("li"); return getComputedStyle(row).backgroundColor; })).toBe("rgb(255, 255, 255)");
+    await page.keyboard.press("Enter");
     await fhir.getByRole("button", { name: "← Back to 33 did not pass", exact: true }).click();
     await expect(narrowList).toBeVisible();
     expect(Math.abs(await listBody.evaluate((element) => element.scrollTop) - listScroll)).toBeLessThanOrEqual(1);

@@ -27,7 +27,9 @@ type Bucket = "outside" | "excused" | "met" | "notMet" | "checked";
 export type StoryPlace = { scroll: number; moreOpen: boolean; list: { bucket: Bucket; scroll: number; backLabel: string } | null };
 type Face = { key: string; number: string; label: string; name: string; open: Bucket | "cases" | null; openLabel: string | null };
 type Step = Face & { note: string | null; noteParts?: { text: string; open?: Bucket; openLabel?: string }[]; beside?: Face };
-type List = { heading: string; backLabel: string; legend: string; walkthrough: string | null; reasons: string | null; cases: { id: string; label: string; description: string; result: string }[] };
+type Case = { id: string; label: string; description: string; result: string | null; spelling: string | null };
+type Group = { key: string | null; heading: string; line: string | null; count: number; cases: Case[] };
+type List = { heading: string; backLabel: string; legend: string; descriptionsNote: string | null; walkthrough: string | null; reasons: string | null; cases: Case[]; groups: Group[] | null };
 type NotePart = { text: string; open?: Bucket; openLabel?: string; linkText?: string };
 type FractionPart = { number: string; label: string; name: string; open: Bucket | null; openLabel: string | null };
 type Overlay = { kind: "list"; bucket: Bucket } | { kind: "rationale" } | null;
@@ -79,6 +81,16 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
       ? <button type="button" className="storyFractionPart" onClick={() => setOverlay({ kind: "list", bucket: part.open! })} aria-label={`${part.name}. ${part.openLabel}`}>{inner}</button>
       : <span className="storyFractionPart">{inner}</span>;
   };
+  // A list's rows. The whole row opens the case in FHIR DATA: the row's button stretches over it (one real control).
+  const caseRows = (cases: Case[]) => <ol className="storyCases" aria-label={L.listRows}>{cases.map((item) => <li key={item.id} className={`storyCase${onOpenCase ? " storyCaseLinked" : ""}`}>
+    <div className="storyCaseText">
+      <p className="storyCaseHead"><strong>{item.label}</strong></p>
+      {item.description && <p className="storyCaseDescription">{item.description}</p>}
+      {item.spelling && <p className="storyCaseDescription storyCaseSpelling">{item.spelling}</p>}
+      {item.result && <p className="storyCasePart"><span>{L.result}</span> {item.result}</p>}
+    </div>
+    {onOpenCase && <button type="button" className="storyLink storyCaseOpen" onClick={() => onOpenCase(item.id, place())} aria-label={`${L.openInFhirData}: ${item.label}`}>{L.openInFhirData}</button>}
+  </li>)}</ol>;
   const why = model?.rationale;
   const notes = text.moreNotes as { excused: string | null; met: string | null; patients: NotePart[] | null };
   const parts = (items: NotePart[]) => items.map((part, index) => part.open
@@ -128,16 +140,16 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
       <div className="storyListBody" ref={listBodyRef}>
         <p className="storyLine"><button type="button" className="storyLink storyBack" onClick={() => setOverlay(null)}>{L.backToStory}</button></p>
         <p className="storyLegend">{list.legend}</p>
+        {list.descriptionsNote && <p className="storyDescriptionsNote">{list.descriptionsNote}</p>}
         {list.reasons && <p className="storyReasons">{list.reasons}</p>}
         {list.walkthrough && onOpenExclusions && <p className="storyLine"><button type="button" className="storyLink" onClick={onOpenExclusions}>{list.walkthrough}</button></p>}
-        <ol className="storyCases" aria-label={L.listRows}>{list.cases.map((item) => <li key={item.id} className="storyCase">
-          <div className="storyCaseText">
-            <p className="storyCaseHead"><strong>{item.label}</strong></p>
-            {item.description && <p className="storyCasePart"><span>{L.description}</span> {item.description}</p>}
-            <p className="storyCasePart"><span>{L.result}</span> {item.result}</p>
-          </div>
-          {onOpenCase && <button type="button" className="storyLink storyCaseOpen" onClick={() => onOpenCase(item.id, place())} aria-label={`${L.openInFhirData}: ${item.label}`}>{L.openInFhirData}</button>}
-        </li>)}</ol>
+        {list.groups
+          ? list.groups.map((group) => <section key={group.key ?? "other"} className="storyCaseGroup" aria-label={group.heading}>
+            <h3>{group.heading}</h3>
+            {group.line && <p className="storyCaseGroupLine">{group.line}</p>}
+            {caseRows(group.cases)}
+          </section>)
+          : caseRows(list.cases)}
       </div>
     </section></div>}
     {overlay?.kind === "rationale" && why && <div className="koOverviewBackdrop storyOverlay" role="presentation"><section className="koOverviewDialog storyListDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-rationale-title">

@@ -2427,6 +2427,16 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .storyCasePart { margin-top: 3px !important; color: #1d1d1f; font-size: 13px; line-height: 1.45; }
 .storyCasePart span { color: #6e6e73; font-weight: 600; }
 .storyCaseOpen { font-size: 13px; white-space: nowrap; }
+/* Grouped by test name: a plain heading with its count, one grey line, then the rows. Descriptions small and grey. */
+.storyDescriptionsNote { margin: 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
+.storyCaseGroup { display: flex; flex-direction: column; margin-top: 10px; }
+.storyCaseGroup > h3 { margin: 0; color: #1d1d1f; font-size: 15px; font-weight: 650; line-height: 1.35; }
+.storyCaseGroupLine { margin: 4px 0 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
+.storyCaseDescription { margin-top: 2px !important; color: #6e6e73; font-size: 12px; line-height: 1.4; }
+/* The whole row opens the case: the row's own button reaches over it; hover and keyboard focus light the row. */
+.storyCaseLinked { position: relative; cursor: pointer; }
+.storyCaseLinked .storyCaseOpen::after { content: ""; position: absolute; inset: 0; }
+.storyCaseLinked:hover, .storyCaseLinked:has(.storyCaseOpen:focus-visible) { background: #fff; }
 .storySourceFile { margin: 0; color: #8e8e93; font-size: 12px; overflow-wrap: anywhere; }
 .storyRationale { margin: 0; color: #1d1d1f; font-size: 15px; line-height: 1.55; }
 @media (max-width: 860px) {
