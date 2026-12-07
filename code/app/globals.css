@@ -2352,6 +2352,19 @@ textarea:focus { outline-offset: -3px; }
 .storyMoreToggle:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
 .storyMore { display: flex; flex-direction: column; gap: 12px; padding-left: 12px; border-left: 3px solid #d2d2d7; }
 .storyMore .storyContext { margin-bottom: 0; }
+/* Story: clickable numbers sit in cards with a "see who" link line; numbers you can't click are plain, like the rate. */
+.storySeeWho { margin-top: 2px; color: #0058b0; font-size: 12px; text-decoration: underline; }
+button.storyStepCard:hover, button.storyStepCard:focus-visible { background: #f5f5f7; }
+button.storyStepCard:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
+.storyStepCard.storyStepStatic { border-color: transparent; background: none; }
+/* The way back to the Story or the list FHIR DATA was opened from. */
+.storyLink.storyBack { font-size: 13px; }
+.fhirBackRow { flex: 0 0 auto; padding: 8px 28px; border-bottom: 1px solid #d2d2d7; background: #fafafa; }
+/* FHIR DATA case header: the plain sentence is the largest line; the code name and ID sit under it, small and grey. */
+.fhirCaseHeader { flex-direction: column; align-items: flex-start; gap: 2px; }
+.fhirCaseHeader h3.fhirHeadline { font-size: 20px; font-weight: 650; line-height: 1.35; }
+.fhirCaseCode { margin: 0; color: #6e6e73; font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+.fhirCaseCode code { color: inherit; font-size: 11px; }
 .storyBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 20px; padding: 32px 24px; max-width: 1180px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .storyQuestion { margin: 0; color: #1d1d1f; font-size: 28px; font-weight: 700; line-height: 1.25; }
 .storySteps { display: flex; align-items: flex-start; margin: 0; padding: 0; list-style: none; }

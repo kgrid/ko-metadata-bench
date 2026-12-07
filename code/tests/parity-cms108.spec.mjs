@@ -116,12 +116,27 @@ for (const [edition, url] of [
     // One line per case: number, plain result, title as written.
     await expect(caseButtons.first()).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
     await caseButtons.first().click();
-    await expect(dialog.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
+    // The case header: the plain sentence is the heading and the largest line; the code name and ID sit under it, small and grey.
+    const caseHeader = dialog.locator(":is(.fhirCaseHeader, .fhir-case-header)");
+    await expect(caseHeader.getByRole("heading", { level: 3 })).toHaveText("Test patient #128: 1 hospital stay. CMS's answer key says it was set aside.");
+    await expect(caseHeader.locator(":is(.fhirCaseCode, .fhir-case-code)")).toHaveText(/^128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc · [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(await caseHeader.locator(":scope > *").evaluateAll((items) => items.map((item) => item.tagName))).toEqual(["H3", "P"]);
+    const [headSize, codeSize, codeColor] = await Promise.all([
+      caseHeader.getByRole("heading", { level: 3 }).evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+      caseHeader.locator(":is(.fhirCaseCode, .fhir-case-code)").evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+      caseHeader.locator(":is(.fhirCaseCode, .fhir-case-code)").evaluate((element) => getComputedStyle(element).color),
+    ]);
+    expect(headSize).toBe(20);
+    expect(codeSize).toBe(12);
+    expect(codeColor).toBe("rgb(110, 110, 115)");
+    const biggest = await dialog.locator(":is(.fhirCaseMain, .fhir-case-main)").evaluate((main) => Math.max(...[...main.querySelectorAll("*")].filter((element) => element.childElementCount === 0 && element.textContent.trim()).map((element) => parseFloat(getComputedStyle(element).fontSize))));
+    expect(biggest, "the sentence is the largest line in the case").toBe(headSize);
+    // No way back when FHIR DATA was opened from the card.
+    await expect(dialog.getByRole("button", { name: /^← Back to/ })).toHaveCount(0);
 
     // The case opens on one sentence, CMS's description, and the facts its records hold; the rest is closed.
     const top = dialog.getByRole("region", { name: "This test patient" });
     await expect(top.locator("p")).toHaveText([
-      "Test patient #128: 1 hospital stay. CMS's answer key says it was set aside.",
       "CMS test description (as written): SCIP_ principal GenSurg with procedure datetime DuringEnc",
       "These are the records the rules read for this patient.",
     ]);
@@ -184,8 +199,8 @@ for (const [edition, url] of [
       await expect(caseButtons).toHaveCount(1);
       await expect(caseButtons.first()).toHaveText(`${heading.split(" · ")[0]} · ${outcome} · ${heading.split(" · ")[1]}`);
       await caseButtons.first().click();
-      await expect(dialog.getByRole("heading", { name: heading })).toBeVisible();
-      await expect(top.locator("p").first()).toHaveText(headline);
+      await expect(dialog.getByRole("heading", { level: 3, name: headline, exact: true })).toBeVisible();
+      await expect(dialog.locator(":is(.fhirCaseCode, .fhir-case-code)")).toHaveText(new RegExp(`^${heading} · [0-9a-f-]{36}$`));
       // Choosing another case closes both sections again.
       for (const box of [countsBox, records]) await expect(box).not.toHaveAttribute("open", "");
       await countsBox.locator("summary").click();
@@ -215,7 +230,7 @@ for (const [edition, url] of [
     // A fact's record name opens the records on that record.
     await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("INR30");
     await caseButtons.first().click();
-    await expect(top.locator("p").first()).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+    await expect(dialog.getByRole("heading", { level: 3, name: "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.", exact: true })).toBeVisible();
     await expect(facts.locator("li").last()).toHaveText(/^Test: 34714-6 \(LOINC\) · in code list: INR; result: 3 \{INR\}, 2026-11-01 Observation\/44df2e9f$/);
     await facts.getByRole("button", { name: /^Open Observation\/44df2e9f/ }).click();
     await expect(records).toHaveAttribute("open", "");
@@ -306,7 +321,8 @@ for (const [edition, url] of [
     await dialog.getByRole("button", { name: /^Open this case in FHIR DATA: Case 128/ }).click();
     const fhir = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
-    await expect(fhir.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
+    await expect(fhir.getByRole("heading", { level: 3, name: "Test patient #128: 1 hospital stay. CMS's answer key says it was set aside.", exact: true })).toBeVisible();
+    await expect(fhir.locator(":is(.fhirCaseCode, .fhir-case-code)")).toHaveText(/^128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc · /);
     await expect(fhir.locator("[aria-current=true]")).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -439,7 +455,7 @@ for (const [edition, url] of [
     const storyMore = story.getByRole("button", { name: "More about this", exact: true });
     await expect(storyMore).toHaveAttribute("aria-expanded", "false");
     await expect(storyMore).toHaveText("More about this ▸");
-    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 138 hospital stays from 140 test patients − 28 set aside 110 stays checked 77 passed 33 did not pass = 70% 77 of 110 Test patients, not real care. Click any number to see who's in it. More about this ▸");
+    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 138 hospital stays from 140 test patients − 28 set aside see who › 110 stays checked 77 passed see who › 33 did not pass see who › = 70% 77 of 110 Test patients, not real care. Click any number to see who's in it. More about this ▸");
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) strong")).toHaveText(["138", "− 28", "110", "77", "33", "= 70%"]);
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) span")).toHaveText(["hospital stays", "set aside", "stays checked", "passed", "did not pass"]);
     await expect(steps.locator(".storyNote, .story-note")).toHaveText(["from 140 test patients", "77 of 110"]);
@@ -447,8 +463,22 @@ for (const [edition, url] of [
       "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
       "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
     ]) await expect(story.getByText(hidden, { exact: true })).toBeHidden();
-    // Clickable in the row: 28, 77 and 33; 138, 110 and the rate are not.
-    await expect(steps.getByRole("button")).toHaveText(["− 28set aside", "77passed", "33did not pass"]);
+    // Clickable in the row: 28, 77 and 33, each in a white card that says "see who"; 138, 110 and the rate are plain.
+    const clickable = steps.getByRole("button");
+    await expect(clickable).toHaveText(["− 28set asidesee who ›", "77passedsee who ›", "33did not passsee who ›"]);
+    await page.mouse.move(0, 0);
+    const look = (locator, ...names) => locator.evaluateAll((items, keys) => items.map((item) => keys.map((name) => getComputedStyle(item)[name]).join(" | ")), names);
+    // 33 keeps its existing light grey fill, as the smaller card beside 77.
+    expect(await look(clickable, "cursor", "backgroundColor")).toEqual(["pointer | rgb(255, 255, 255)", "pointer | rgb(255, 255, 255)", "pointer | rgb(245, 245, 247)"]);
+    expect(await look(clickable.locator(":is(.storySeeWho, .story-see-who)"), "color", "textDecorationLine", "fontSize")).toEqual(Array(3).fill("rgb(0, 88, 176) | underline | 12px"));
+    const plain = steps.locator(":is(.storyStepStatic, .story-step-static)");
+    await expect(plain).toHaveText(["138hospital stays", "110stays checked", "= 70%"]);
+    expect(await look(plain, "backgroundColor", "borderTopColor", "cursor")).toEqual(Array(3).fill("rgba(0, 0, 0, 0) | rgba(0, 0, 0, 0) | auto"));
+    await expect(plain.locator(":is(.storySeeWho, .story-see-who)")).toHaveCount(0);
+    // Hover: the existing darker border and light grey fill.
+    await clickable.first().hover();
+    expect(await look(clickable.first(), "borderTopColor", "backgroundColor")).toEqual(["rgb(29, 29, 31) | rgb(245, 245, 247)"]);
+    await page.mouse.move(0, 0);
     // 33 sits directly under 77; nothing follows 33.
     const forkParts = steps.locator(":is(.storyFork, .story-fork) > *");
     await expect(forkParts).toHaveCount(2);
@@ -465,13 +495,13 @@ for (const [edition, url] of [
       "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
       "28 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.",
       "77 passed: prevention given in time, or a recorded reason why not.",
-      "Of the 140 test patients: 7 never qualify, 5 have two stays.",
+      "Of the 140 test patients: 7 never qualify (see who), 5 have two stays.",
       "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.",
       "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
       "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
       "These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.",
     ], { useInnerText: true });
-    await expect(story.getByRole("button", { name: "7 never qualify. Open the list", exact: true })).toHaveText("7 never qualify");
+    await expect(story.getByRole("button", { name: "7 never qualify. Open the list", exact: true })).toHaveText("7 never qualify (see who)");
     await expect(story.getByText(/full VSAC/)).toHaveCount(0);
     expect(await body.innerText()).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis|VSAC/);
     const tops = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
@@ -493,7 +523,11 @@ for (const [edition, url] of [
       await expect(list.getByRole("list", { name: "Test patients in this group" }).locator(":scope > li")).toHaveCount(rows);
       await expect(list.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true })).toHaveCount(heading.startsWith("28 ") ? 1 : 0);
       expect(await sideways(list.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
-      await page.keyboard.press("Escape");
+      // "← Back to Story" sits first in the list; it closes the list, like Escape.
+      const backToStory = list.getByRole("button", { name: "← Back to Story", exact: true });
+      await expect(list.locator(":is(.storyListBody, .story-list-body) > *").first()).toHaveText("← Back to Story");
+      expect(await look(backToStory, "color", "textDecorationLine", "fontSize")).toEqual(["rgb(0, 88, 176) | underline | 13px"]);
+      if (rows === 7) await backToStory.click(); else await page.keyboard.press("Escape");
       await expect(list).toHaveCount(0);
       await expect(story).toBeVisible();
     }
@@ -520,10 +554,21 @@ for (const [edition, url] of [
     await expect(story).toHaveCount(0);
     await expect(fhir.locator("[aria-current=true]")).toHaveText("114 · did not pass · NUMERFail INR30");
     // Arriving from the Story, the case reads in one sentence; the records stay closed.
-    await expect(fhir.getByRole("region", { name: "This test patient" }).locator("p").first()).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+    await expect(fhir.locator(":is(.fhirCaseHeader, .fhir-case-header)").getByRole("heading", { level: 3 })).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
+    await expect(fhir.locator(":is(.fhirCaseCode, .fhir-case-code)")).toHaveText(/^114 · NUMERFail INR30 · 04048fd6-/);
     await expect(fhir.locator("details.fhirRecords, details.fhir-records")).not.toHaveAttribute("open", "");
     await expect(fhir.locator("details.fhirWhy, details.fhir-why")).toHaveAttribute("open", "");
     await expect(fhir.getByRole("region", { name: "Why it landed here" }).locator(":is(.fhirWhyResult, .fhir-why-result)")).toHaveText("Result: did not pass.");
+    // Opened from a list: the way back names that list and returns to it, with the Story under it.
+    const backToList = fhir.getByRole("button", { name: "← Back to 33 did not pass", exact: true });
+    await expect(backToList).toBeVisible();
+    await expect(fhir.getByRole("button", { name: "← Back to Story", exact: true })).toHaveCount(0);
+    await backToList.click();
+    await expect(fhir).toHaveCount(0);
+    await expect(failed).toBeVisible();
+    await expect(story).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(failed).toHaveCount(0);
     await closeAll();
 
     // The 28 list links to the 6 kinds of set-aside.
@@ -576,6 +621,30 @@ for (const [edition, url] of [
     expect(await sideways(body)).toBeLessThanOrEqual(0);
     await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
     expect(await sideways(page.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
+
+    // Back from FHIR DATA lands where the reader was: "More about this" as it was, the list, and the same scroll in both.
+    await page.keyboard.press("Escape");
+    await openStoryMore(story);
+    await body.evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
+    const narrowList = page.getByRole("dialog", { name: "33 stays did not pass (31 test patients)", exact: true });
+    await expect(narrowList).toBeVisible();
+    // Where the Story stands when the reader leaves (clicking 33 may have scrolled it a little).
+    const storyScroll = await body.evaluate((element) => element.scrollTop);
+    expect(storyScroll).toBeGreaterThan(0);
+    const listBody = narrowList.locator(".storyListBody, .story-list-body");
+    const openCase = narrowList.getByRole("button", { name: "Open in FHIR DATA: #114 · NUMERFail INR30", exact: true });
+    await openCase.scrollIntoViewIfNeeded();
+    const listScroll = await listBody.evaluate((element) => element.scrollTop);
+    expect(listScroll).toBeGreaterThan(0);
+    await openCase.click();
+    await fhir.getByRole("button", { name: "← Back to 33 did not pass", exact: true }).click();
+    await expect(narrowList).toBeVisible();
+    expect(Math.abs(await listBody.evaluate((element) => element.scrollTop) - listScroll)).toBeLessThanOrEqual(1);
+    await page.keyboard.press("Escape");
+    await expect(narrowList).toHaveCount(0);
+    await expect(story.getByRole("button", { name: "More about this", exact: true })).toHaveAttribute("aria-expanded", "true");
+    expect(Math.abs(await body.evaluate((element) => element.scrollTop) - storyScroll)).toBeLessThanOrEqual(1);
     expect(pageErrors).toEqual([]);
   });
 

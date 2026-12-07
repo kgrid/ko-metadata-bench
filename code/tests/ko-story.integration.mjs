@@ -73,7 +73,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       excused: "28 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.",
       met: "77 passed: prevention given in time, or a recorded reason why not.",
       patients: [
-        { text: "Of the 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list" }, { text: ", " }, { text: "5 have two stays" }, { text: "." },
+        { text: "Of the 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list", linkText: "7 never qualify (see who)" }, { text: ", " }, { text: "5 have two stays" }, { text: "." },
       ],
     });
     assert.deepEqual(X.storyHeading(paths, readFile, "VTE Prophylaxis DQM KO"), {
@@ -117,6 +117,8 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       assert.deepEqual([...new Set(expected[bucket])].sort(), lists[bucket].cases.map((item) => item.label).sort(), bucket);
     }
     assert.deepEqual(X.BUCKETS.map((bucket) => lists[bucket].heading), ["7 test patients never qualify", "28 stays set aside (28 test patients)", "77 stays passed (76 test patients)", "33 stays did not pass (31 test patients)"]);
+    // FHIR DATA's way back names the list the way its number reads on the Story.
+    assert.deepEqual(X.BUCKETS.map((bucket) => lists[bucket].backLabel), ["← Back to 7 never qualify", "← Back to 28 set aside", "← Back to 77 passed", "← Back to 33 did not pass"]);
     assert.equal(lists.excused.walkthrough, "See the 6 kinds of set-aside, with the exact rules");
     assert.equal(lists.met.reasons, "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.");
     assert.deepEqual(["outside", "excused", "notMet"].map((bucket) => lists[bucket].reasons), [null, null, null]);

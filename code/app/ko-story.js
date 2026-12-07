@@ -32,6 +32,11 @@ export const STORY_LABELS = Object.freeze({
   closeRationale: "Close the rationale",
   howToRead: "How to read this picture:",
   moreAbout: "More about this",
+  // Clickable numbers say so; the spoken names stay "28 set aside. Open the list".
+  seeWho: "see who ›",
+  seeWhoInline: "(see who)",
+  backToStory: "← Back to Story",
+  backTo: "← Back to",
 });
 
 export const MEASURE_WORDING = Object.freeze({
@@ -364,7 +369,7 @@ export function storyText(model) {
   // The step notes that sit under "More about this": who is set aside, what passes, and the test patients.
   const [, ...patientRest] = fraction ? staysNote(model) : [];
   const patientParts = patientRest.length ? [{ text: `Of the ${plural(model.cases, "test patient", "test patients")}` }, ...patientRest, { text: "." }] : null;
-  for (const part of patientParts ?? []) if (part.open) part.openLabel = `${part.text}. ${STORY_LABELS.openList}`;
+  for (const part of patientParts ?? []) if (part.open) { part.openLabel = `${part.text}. ${STORY_LABELS.openList}`; part.linkText = `${part.text} ${STORY_LABELS.seeWhoInline}`; }
   return {
     firstLine: wording.firstLine,
     moreNotes: {
@@ -409,9 +414,12 @@ export function storyList(model, bucket) {
     ? `${patients} never ${cases.length === 1 ? "qualifies" : "qualify"}`
     : `${plural(stays, "stay", "stays")} ${BUCKET_WORDS[bucket]} (${patients})`;
   const kinds = model.exclusionKinds;
+  // The list's short name, as its number reads on the Story ("33 did not pass"), for FHIR DATA's way back.
+  const short = bucket === "outside" ? `${cases.length} never ${cases.length === 1 ? "qualifies" : "qualify"}` : `${stays} ${BUCKET_WORDS[bucket]}`;
   return {
     bucket,
     heading,
+    backLabel: `${STORY_LABELS.backTo} ${short}`,
     stays,
     legend: STORY_LABELS.legend,
     walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,

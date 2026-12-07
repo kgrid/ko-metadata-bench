@@ -10,10 +10,10 @@ import {
   prefixLegend, whyIndex, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
-type Props = { objectName: string; heading?: { title: string; subtitle: string } | null; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
+type Props = { objectName: string; heading?: { title: string; subtitle: string } | null; back?: { label: string; onBack: () => void } | null; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
 type Tab = "summary" | "resources" | "detail";
 
-export function FhirCaseExplorerView({ objectName, heading, paths, read, onClose, initialCaseId }: Props) {
+export function FhirCaseExplorerView({ objectName, heading, back, paths, read, onClose, initialCaseId }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
   const legend = useMemo(() => prefixLegend(cases, read(PREFIX_NOTEBOOK)), [cases, read]);
@@ -37,6 +37,7 @@ export function FhirCaseExplorerView({ objectName, heading, paths, read, onClose
 
   return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title" aria-describedby={heading ? "fhir-data-view-subtitle" : undefined}>
     <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="fhir-data-view-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
+    {back && <div className="fhirBackRow"><button type="button" className="storyLink storyBack" onClick={back.onBack}>{back.label}</button></div>}
     <div className="fhirDataBody">
       <aside className="fhirCasePicker">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />
@@ -50,9 +51,9 @@ export function FhirCaseExplorerView({ objectName, heading, paths, read, onClose
         </details>}
       </aside>
       {loaded && selected ? <main className="fhirCaseMain">
-        <header className="fhirCaseHeader"><h3>{caseLabel(selected)}</h3><code>{selected.id}</code></header>
+        {/* The plain sentence is the heading; the test's code name and ID sit under it in small grey text. */}
+        <header className="fhirCaseHeader">{caseHeadline(selected) ? <h3 className="fhirHeadline">{caseHeadline(selected)}</h3> : <h3>{caseLabel(selected)}</h3>}<p className="fhirCaseCode">{caseHeadline(selected) && <>{caseLabel(selected)} · </>}<code>{selected.id}</code></p></header>
         <section className="fhirCaseTop" aria-label="This test patient">
-          {caseHeadline(selected) && <p className="fhirHeadline">{caseHeadline(selected)}</p>}
           {loaded.expected?.description && <p className="fhirDescriptionLine"><span>{L.descriptionLine}</span> {loaded.expected.description}</p>}
           <p className="fhirRecordsLine">{L.recordsLine}</p>
         </section>

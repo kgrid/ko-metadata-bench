@@ -81,7 +81,7 @@ test("one row of steps, each stay counted (a 2-stay case adds 2); 33-style 'did 
   // First view: only where the stays come from; who never qualifies and who has two stays sit under "More about this".
   assert.deepEqual(text.steps[0].noteParts, [{ text: "from 4 test patients" }]);
   assert.deepEqual(text.moreNotes.patients.map((part) => part.text).join(""), "Of the 4 test patients: 1 never qualifies, 1 has two stays.");
-  assert.deepEqual(text.moreNotes.patients.filter((part) => part.open), [{ text: "1 never qualifies", open: "outside", openLabel: "1 never qualifies. Open the list" }]);
+  assert.deepEqual(text.moreNotes.patients.filter((part) => part.open), [{ text: "1 never qualifies", open: "outside", openLabel: "1 never qualifies. Open the list", linkText: "1 never qualifies (see who)" }]);
   assert.equal(text.moreNotes.excused, null, "no measure-specific note without the wording table");
   assert.equal(text.moreNotes.met, null);
   assert.equal(text.firstLine, null);
@@ -134,6 +134,7 @@ test("each list holds the cases with a stay in that group, per stay, with case n
   assert.deepEqual(list("met").cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", "1 stay, passed"], ["#12 · NUMERPass two stays", "1 of 2 stays, passed (the other did not pass)"]]);
   assert.deepEqual(list("notMet").cases.map((item) => [item.label, item.result]), [["#12 · NUMERPass two stays", "1 of 2 stays, did not pass (the other passed)"]]);
   assert.deepEqual(list("outside").cases.map((item) => [item.label, item.result]), [["#14 · IPFail", "not in the measure"]]);
+  assert.deepEqual(["outside", "excused", "met", "notMet"].map((bucket) => list(bucket).backLabel), ["← Back to 1 never qualifies", "← Back to 1 set aside", "← Back to 2 passed", "← Back to 1 did not pass"]);
   assert.equal(list("met").cases[0].description, "Case one, as CMS wrote it");
   assert.equal(list("met").legend, "A test name's first part says what it tests: IP = in the measure, DENEX = set aside, NUMER = passed. Pass/Fail says whether the case should land there. So DENEXFail means 'not set aside'.");
   assert.equal(list("excused").walkthrough, "See the 3 kinds of set-aside, with the exact rules");
