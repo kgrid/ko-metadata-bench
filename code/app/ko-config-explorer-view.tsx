@@ -10,7 +10,7 @@ import {
   resultText, sdeText, searchValueSets, settingsSummary, sourceText, terminologyTopText, truncatedText, valueSetCountText,
 } from "./ko-config-explorer.js";
 
-type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; runnerAvailable: boolean; onClose: () => void; onOpenCase: (caseId: string) => void; initialTab?: Tab };
+type Props = { objectName: string; heading?: { title: string; subtitle: string } | null; paths: string[]; read: (path: string) => string | undefined; runnerAvailable: boolean; onClose: () => void; onOpenCase: (caseId: string) => void; initialTab?: Tab };
 type Tab = "overview" | "terminology" | "limitation" | "dependency";
 type Source = { file: string; line: number | null };
 type Mismatch = { case_id: string; case_number: number; description: string; reason: string; expected_counts: Record<string, unknown>; actual_counts?: Record<string, unknown>; source: Source };
@@ -23,7 +23,7 @@ type Caveat = { title: string; url: string; text: string };
 const Src = ({ source }: { source: Source }) => <small className="cfgSource">{L.source}: <code>{sourceText(source)}</code></small>;
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div><dt>{label}</dt><dd>{children}</dd></div>;
 
-export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable, onClose, onOpenCase, initialTab }: Props) {
+export function KoConfigExplorerView({ objectName, heading, paths, read, runnerAvailable, onClose, onOpenCase, initialTab }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const model = useMemo(() => buildConfigModel(paths, read), [paths, read]);
   const [tab, setTab] = useState<Tab>(initialTab ?? "overview");
@@ -40,8 +40,8 @@ export function KoConfigExplorerView({ objectName, paths, read, runnerAvailable,
   const submitLookup = (event: FormEvent) => { event.preventDefault(); setLookup(lookupCode(model.catalog, codeInput)); };
   const openCaseButtons = mismatches.map((mismatch) => <button key={mismatch.case_id} type="button" className="cfgAction" onClick={() => onOpenCase(mismatch.case_id)}>{L.openCase}: {caseText(mismatch)}</button>);
 
-  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog cfgDialog" role="dialog" aria-modal="true" aria-labelledby="ko-config-view-title">
-    <header><div><span>{L.dialogKicker}</span><h2 id="ko-config-view-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label="Close evaluation configuration">×</button></header>
+  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog cfgDialog" role="dialog" aria-modal="true" aria-labelledby="ko-config-view-title" aria-describedby={heading ? "ko-config-view-subtitle" : undefined}>
+    <header><div><span>{L.dialogKicker}</span><h2 id="ko-config-view-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="ko-config-view-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label="Close evaluation configuration">×</button></header>
     <div className="cfgTabs" role="tablist" aria-label="Configuration views">{tabs.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{label}</button>)}</div>
     <div className="cfgBody" role="tabpanel">
       {tab === "overview" && <>

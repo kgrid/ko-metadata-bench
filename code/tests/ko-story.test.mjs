@@ -78,8 +78,13 @@ test("one row of steps, each stay counted (a 2-stay case adds 2); 33-style 'did 
   assert.deepEqual(text.steps[3].beside, { key: "notMet", number: "1", label: "did not pass", name: "1 did not pass", open: "notMet", openLabel: "Open the list" });
   assert.equal(text.steps[1].name, "1 set aside", "the spoken name has no minus sign");
   assert.equal(text.steps[1].openLabel, "Open the list");
-  assert.deepEqual(text.steps[0].noteParts.map((part) => part.text).join(""), "from 4 test patients: 1 never qualifies, 1 has two stays");
-  assert.deepEqual(text.steps[0].noteParts.filter((part) => part.open), [{ text: "1 never qualifies", open: "outside", openLabel: "1 never qualifies. Open the list" }]);
+  // First view: only where the stays come from; who never qualifies and who has two stays sit under "More about this".
+  assert.deepEqual(text.steps[0].noteParts, [{ text: "from 4 test patients" }]);
+  assert.deepEqual(text.moreNotes.patients.map((part) => part.text).join(""), "Of the 4 test patients: 1 never qualifies, 1 has two stays.");
+  assert.deepEqual(text.moreNotes.patients.filter((part) => part.open), [{ text: "1 never qualifies", open: "outside", openLabel: "1 never qualifies. Open the list" }]);
+  assert.equal(text.moreNotes.excused, null, "no measure-specific note without the wording table");
+  assert.equal(text.moreNotes.met, null);
+  assert.equal(text.firstLine, null);
   assert.equal(text.footer, "67% describes the test set, not any hospital.");
 });
 
@@ -93,7 +98,11 @@ test("measure-specific words come only from the wording table, keyed by the Meas
   assert.equal(cms108.unitLine, "We count hospital stays, not people.");
   assert.equal(cms108.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
   assert.deepEqual(stepText(cms108.steps).slice(0, 4).map((line) => line.split(" | ").slice(0, 2).join(" | ")), ["4 | hospital stays", "− 1 | set aside", "3 | stays checked", "2 | passed"]);
-  assert.equal(cms108.steps[3].note, "prevention given in time, or a recorded reason why not");
+  assert.equal(cms108.steps[3].note, null, "the note under 77 moved under \"More about this\"");
+  assert.equal(cms108.steps[1].note, null, "the note under 28 moved under \"More about this\"");
+  assert.deepEqual(cms108.moreNotes.met, "2 passed: prevention given in time, or a recorded reason why not.");
+  assert.deepEqual(cms108.moreNotes.excused, "1 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.");
+  assert.equal(cms108.firstLine, "Test patients, not real care. Click any number to see who's in it.");
   assert.equal(cms108.steps[3].beside.note, undefined, "nothing under 33");
   assert.equal(cms108.footer, "These test patients come with the measure, built to check its rules. 67% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
   assert.equal(X.storyText(withMeasureName("SomeOtherMeasure")).question, null);
@@ -234,4 +243,20 @@ test("the standalone carries an identical copy of app/ko-story.js", () => {
   const block = html.slice(html.indexOf("/* KO_STORY_START */"), html.indexOf("/* KO_STORY_END */"));
   const source = read("app/ko-story.js").replace(/^import .*\n/gm, "").replace(/^export /gm, "").trim();
   assert.ok(block.includes(source));
+});
+
+test("the card line and dialog title come only from the wording table, keyed by the Measure's name", () => {
+  const heading = (name) => {
+    const { paths, read: readFile } = fixture();
+    const measure = JSON.stringify({ resourceType: "Measure", name, library: ["http://example.org/Library/Main|1.0.0"] });
+    return X.storyHeading(paths, (path) => path === "src/measure/M.json" ? measure : readFile(path), "Some <KO> name");
+  };
+  assert.deepEqual(heading("CMS108FHIRVTEProphylaxis"), {
+    cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+    title: "Blood-clot prevention in hospital",
+    subtitle: "CMS108 · Some <KO> name",
+  });
+  assert.equal(heading("SomeOtherMeasure"), null);
+  assert.equal(heading("constructor"), null, "only the table's own keys count");
+  assert.equal(X.storyHeading([], () => undefined, "x"), null, "no Measure, no heading");
 });

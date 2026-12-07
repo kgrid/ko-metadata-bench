@@ -10,10 +10,10 @@ import {
   prefixLegend, whyIndex, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
 
-type Props = { objectName: string; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
+type Props = { objectName: string; heading?: { title: string; subtitle: string } | null; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
 type Tab = "summary" | "resources" | "detail";
 
-export function FhirCaseExplorerView({ objectName, paths, read, onClose, initialCaseId }: Props) {
+export function FhirCaseExplorerView({ objectName, heading, paths, read, onClose, initialCaseId }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
   const legend = useMemo(() => prefixLegend(cases, read(PREFIX_NOTEBOOK)), [cases, read]);
@@ -35,8 +35,8 @@ export function FhirCaseExplorerView({ objectName, paths, read, onClose, initial
   const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); setRecordsOpen(false); };
   const openResource = (key: string) => { setResourceKey(key); setTab("detail"); setRecordsOpen(true); };
 
-  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title">
-    <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
+  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title" aria-describedby={heading ? "fhir-data-view-subtitle" : undefined}>
+    <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="fhir-data-view-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
     <div className="fhirDataBody">
       <aside className="fhirCasePicker">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />

@@ -9,9 +9,22 @@ for (const [edition, url] of [
   ["server", "http://127.0.0.1:3100/"],
   ["standalone", new URL("../outputs/Knowledge-Object-Workbench.html", import.meta.url).href],
 ]) {
-  // The CMS108 card has one door, START HERE; every other card button sits under "More detail".
+  // The CMS108 card has one door, START HERE; every other card button sits under "More details".
+  // The Story's first view; everything else sits under "More about this".
+  const openStoryMore = async (story) => {
+    const more = story.getByRole("button", { name: "More about this", exact: true });
+    if (await more.getAttribute("aria-expanded") !== "true") await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+  };
+  // The CMS108 dialogs: one title, with a grey KO line under it that is also the dialog's description.
+  const expectTitled = async (dialog) => {
+    await expect(dialog.locator("header h2")).toHaveText("Blood-clot prevention in hospital");
+    await expect(dialog.locator(":is(.koDialogSubtitle, .ko-dialog-subtitle)")).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
+    await expect(dialog).toHaveAccessibleName("Blood-clot prevention in hospital");
+    await expect(dialog).toHaveAccessibleDescription("CMS108 · VTE Prophylaxis DQM KO");
+  };
   const openMore = async (page) => {
-    const more = page.getByRole("button", { name: "More detail for VTE Prophylaxis DQM KO", exact: true });
+    const more = page.getByRole("button", { name: "More details for VTE Prophylaxis DQM KO", exact: true });
     if (await more.getAttribute("aria-expanded") !== "true") await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "true");
   };
@@ -24,17 +37,23 @@ for (const [edition, url] of [
     await expect(page.getByText("Instrument set: 1 embedded knowledge object", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Knowledge Assembly", exact: true })).toHaveCount(0);
 
-    // One door: closed by default, the card shows START HERE and the "More detail" toggle only.
+    // One door: closed by default, the card shows START HERE and the "More details" toggle only.
     const summary = page.locator(":is(.koObjectShade, .ko-object-shade) > summary").filter({ hasText: "VTE Prophylaxis DQM KO" });
-    const more = summary.getByRole("button", { name: "More detail for VTE Prophylaxis DQM KO", exact: true });
+    const more = summary.getByRole("button", { name: "More details for VTE Prophylaxis DQM KO", exact: true });
     // The card's own buttons (the acronym bubbles inside the name are left out).
     const cardButtons = () => summary.locator(":scope > button, :scope > :is(.koShadeMoreItems, .ko-shade-more-items) > button").evaluateAll((buttons) => buttons.filter((button) => button.checkVisibility()).map((button) => button.getAttribute("aria-label")));
     await expect(more).toHaveAttribute("aria-expanded", "false");
-    await expect(more).toHaveText("More detail ▸");
-    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More detail for VTE Prophylaxis DQM KO"]);
+    await expect(more).toHaveText("More details ▸");
+    // One plain line under the name, between the name and the buttons.
+    const cardLine = summary.locator(":is(.koShadeLine, .ko-shade-line)");
+    await expect(cardLine).toHaveText("How hospitals are checked on preventing blood clots during a hospital stay.");
+    const [nameBox, lineBox, doorTop] = [await summary.locator("strong").boundingBox(), await cardLine.boundingBox(), await summary.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).boundingBox()];
+    expect(lineBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+    expect(doorTop.y).toBeGreaterThanOrEqual(lineBox.y + lineBox.height - 1);
+    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More details for VTE Prophylaxis DQM KO"]);
     await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "true");
-    await expect(more).toHaveText("More detail ▾");
+    await expect(more).toHaveText("More details ▾");
     expect(await page.locator(":is(.koObjectShade, .ko-object-shade)").evaluate((details) => details.open)).toBe(false);
     const moreItems = page.locator(`#${await more.getAttribute("aria-controls")}`);
     expect(await moreItems.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.textContent.trim().toUpperCase()))).toEqual(["WHAT'S IN THE BOX", "FHIR DATA", "CONFIG", "OVERVIEW", "LOGIC", "RUN", "1304 FILES"]);
@@ -44,7 +63,7 @@ for (const [edition, url] of [
     expect(firstItemBox.y).toBeGreaterThan(doorBox.y + doorBox.height - 1);
     await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "false");
-    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More detail for VTE Prophylaxis DQM KO"]);
+    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More details for VTE Prophylaxis DQM KO"]);
     await more.click();
 
     await expect(page.getByRole("button", { name: /^VTE Prophylaxis DQM KO Runner unavailable$/ })).toBeDisabled();
@@ -55,6 +74,7 @@ for (const [edition, url] of [
       const dialog = page.getByRole("dialog").filter({ hasText: heading });
       await expect(dialog).toBeVisible();
       await expect(dialog.locator(":is(.koGraphicCaption, .ko-graphic-caption) p")).toHaveText(CAPTIONS[kind]);
+      await expectTitled(dialog);
       await expect(dialog.locator("img")).toHaveJSProperty("complete", true);
       await expect.poll(() => dialog.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
       await page.keyboard.press("Escape");
@@ -84,8 +104,9 @@ for (const [edition, url] of [
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
     await openMore(page);
     await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
+    const dialog = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(dialog).toBeVisible();
+    await expectTitled(dialog);
     const caseButtons = dialog.getByRole("navigation", { name: "Test cases" }).getByRole("button");
     await expect(caseButtons).toHaveCount(140);
     await expect(dialog.getByText("140 of 140 test cases", { exact: true })).toBeVisible();
@@ -223,8 +244,9 @@ for (const [edition, url] of [
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
     await openMore(page);
     await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO evaluation configuration", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    const dialog = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Evaluation Configuration" });
     await expect(dialog).toBeVisible();
+    await expectTitled(dialog);
     await expect(dialog.getByRole("tab")).toHaveText(["Settings", "Value sets", "Why 139 of 140", "Full VSAC access"]);
     await expect(dialog.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     // Each tab opens on one plain sentence; the full declarations sit under "Show details", closed.
@@ -282,7 +304,7 @@ for (const [edition, url] of [
 
     await dialog.getByRole("tab", { name: "Why 139 of 140" }).click();
     await dialog.getByRole("button", { name: /^Open this case in FHIR DATA: Case 128/ }).click();
-    const fhir = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
+    const fhir = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(fhir.getByRole("heading", { name: "128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" })).toBeVisible();
     await expect(fhir.locator("[aria-current=true]")).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
@@ -375,7 +397,7 @@ for (const [edition, url] of [
     await expect(tjcSentence.getByRole("button", { name: "TJC:55-56", exact: true })).toBeHidden();
 
     await roles.getByRole("button", { name: "Open CONFIG → Value sets" }).click();
-    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    const config = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
     await config.locator("details.cfgDetails, details.cfg-details").locator("summary", { hasText: "Show details" }).click();
     await expect(config.getByRole("searchbox", { name: "Search value sets" })).toBeVisible();
@@ -387,7 +409,7 @@ for (const [edition, url] of [
   test(`${edition} Start here shows CMS108 as one row of steps; 7, 28, 77 and 33 open their test patients`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    const story = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Story" });
+    const story = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Story" });
     const body = story.locator(".storyBody, .story-body");
     const openStory = async () => {
       await page.goto(url);
@@ -409,36 +431,49 @@ for (const [edition, url] of [
     expect(await fill(page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }))).toBe("rgb(255, 255, 255)");
 
     await openStory();
-    await expect(body.locator(":is(.storyContext, .story-context) p")).toHaveText("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.");
-    await expect(story.getByText("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?", { exact: true })).toBeVisible();
-    await expect(story.getByText("We count hospital stays, not people.", { exact: true })).toBeVisible();
-    await expect(story.getByText("For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.", { exact: true })).toBeVisible();
+    // Title and grey KO line.
+    await expect(story.locator("header h2")).toHaveText("Blood-clot prevention in hospital");
+    await expect(story.locator(":is(.koDialogSubtitle, .ko-dialog-subtitle)")).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
+    await expect(story).toHaveAccessibleDescription("CMS108 · VTE Prophylaxis DQM KO");
+    // First view: the question, the unit line, the row, one line, and the closed "More about this".
+    const storyMore = story.getByRole("button", { name: "More about this", exact: true });
+    await expect(storyMore).toHaveAttribute("aria-expanded", "false");
+    await expect(storyMore).toHaveText("More about this ▸");
+    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 138 hospital stays from 140 test patients − 28 set aside 110 stays checked 77 passed 33 did not pass = 70% 77 of 110 Test patients, not real care. Click any number to see who's in it. More about this ▸");
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) strong")).toHaveText(["138", "− 28", "110", "77", "33", "= 70%"]);
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) span")).toHaveText(["hospital stays", "set aside", "stays checked", "passed", "did not pass"]);
-    await expect(steps.locator(".storyNote, .story-note")).toHaveText([
-      "from 140 test patients: 7 never qualify, 5 have two stays",
-      "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
-      "prevention given in time, or a recorded reason why not",
-      "77 of 110",
-    ]);
-    await expect(body.locator(":scope > :is(.storyLine, .story-line)")).toHaveText([
+    await expect(steps.locator(".storyNote, .story-note")).toHaveText(["from 140 test patients", "77 of 110"]);
+    for (const hidden of [
+      "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
+      "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
+    ]) await expect(story.getByText(hidden, { exact: true })).toBeHidden();
+    // Clickable in the row: 28, 77 and 33; 138, 110 and the rate are not.
+    await expect(steps.getByRole("button")).toHaveText(["− 28set aside", "77passed", "33did not pass"]);
+    // 33 sits directly under 77; nothing follows 33.
+    const forkParts = steps.locator(":is(.storyFork, .story-fork) > *");
+    await expect(forkParts).toHaveCount(2);
+    const [cardBox, besideBox] = [await forkParts.nth(0).boundingBox(), await forkParts.nth(1).boundingBox()];
+    expect(besideBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height - 1);
+    await expect(steps.locator(".storyStep-met > .storyNote, .story-step-met > .story-note")).toHaveCount(0);
+
+    // "More about this": everything else, in this order.
+    await storyMore.click();
+    await expect(storyMore).toHaveAttribute("aria-expanded", "true");
+    await expect(storyMore).toHaveText("More about this ▾");
+    await expect(story.locator(`#${await storyMore.getAttribute("aria-controls")} > *`)).toHaveText([
+      "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk. From the measure's own rationale",
+      "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
+      "28 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.",
+      "77 passed: prevention given in time, or a recorded reason why not.",
+      "Of the 140 test patients: 7 never qualify, 5 have two stays.",
       "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.",
       "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
       "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
-    ]);
-    await expect(story.getByText("These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.", { exact: true })).toBeVisible();
+      "These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.",
+    ], { useInnerText: true });
+    await expect(story.getByRole("button", { name: "7 never qualify. Open the list", exact: true })).toHaveText("7 never qualify");
     await expect(story.getByText(/full VSAC/)).toHaveCount(0);
     expect(await body.innerText()).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis|VSAC/);
-    // Clickable in the row: 7 (in the note), 28, 77 and 33; 138, 110 and the rate are not.
-    await expect(steps.getByRole("button")).toHaveText(["7 never qualify", "− 28set aside", "77passed", "33did not pass"]);
-    // The short note sits directly under 77, between 77 and 33; nothing follows 33.
-    const forkParts = steps.locator(":is(.storyFork, .story-fork) > *");
-    await expect(forkParts).toHaveCount(3);
-    await expect(forkParts.nth(1)).toHaveText("prevention given in time, or a recorded reason why not");
-    const [cardBox, noteBox, besideBox] = [await forkParts.nth(0).boundingBox(), await forkParts.nth(1).boundingBox(), await forkParts.nth(2).boundingBox()];
-    expect(noteBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height - 1);
-    expect(besideBox.y).toBeGreaterThanOrEqual(noteBox.y + noteBox.height - 1);
-    await expect(steps.locator(".storyStep-met > .storyNote, .story-step-met > .story-note")).toHaveCount(0);
     const tops = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
     expect(new Set(tops).size, `one row: ${tops}`).toBe(1);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
@@ -480,7 +515,7 @@ for (const [edition, url] of [
     const inr = failed.locator(":is(.storyCase, .story-case)").filter({ hasText: "#114 · NUMERFail INR30" });
     await expect(inr.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["CMS test description (as written): >18, LOS<120 day.Lab INR=3.0", "Result: 1 stay, did not pass"]);
     await inr.getByRole("button", { name: "Open in FHIR DATA: #114 · NUMERFail INR30", exact: true }).click();
-    const fhir = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
+    const fhir = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(story).toHaveCount(0);
     await expect(fhir.locator("[aria-current=true]")).toHaveText("114 · did not pass · NUMERFail INR30");
@@ -501,6 +536,7 @@ for (const [edition, url] of [
 
     // The source link opens the Measure's own rationale.
     await openStory();
+    await openStoryMore(story);
     await story.getByRole("button", { name: "From the measure's own rationale", exact: true }).click();
     const why = page.getByRole("dialog", { name: "From the measure's own rationale", exact: true });
     await expect(why.getByText("src/measure/CMS108FHIRVTEProphylaxis.json, line 2064", { exact: true })).toBeVisible();
@@ -511,13 +547,15 @@ for (const [edition, url] of [
     await expect(story).toBeVisible();
 
     // The rules line opens "What's in the box"; "Why one differs" opens CONFIG on that tab.
+    await openStoryMore(story);
     await story.getByRole("button", { name: "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.", exact: true }).click();
     await expect(story).toHaveCount(0);
-    await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "What's in the box" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "What's in the box" })).toBeVisible();
     await closeAll();
     await openStory();
+    await openStoryMore(story);
     await story.getByRole("button", { name: "Why one differs", exact: true }).click();
-    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    const config = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Why 139 of 140" })).toHaveAttribute("aria-selected", "true");
     await closeAll();
     await openMore(page);
@@ -531,10 +569,10 @@ for (const [edition, url] of [
     const stacked = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
     expect(stacked.every((top, index) => index === 0 || top > stacked[index - 1]), `stacked: ${stacked}`).toBe(true);
     const fork = steps.locator(":is(.storyFork, .story-fork) > *");
-    const [passedBox, shortNoteBox, notPassedBox] = [await fork.nth(0).boundingBox(), await fork.nth(1).boundingBox(), await fork.nth(2).boundingBox()];
+    await expect(fork).toHaveCount(2);
+    const [passedBox, notPassedBox] = [await fork.nth(0).boundingBox(), await fork.nth(1).boundingBox()];
     expect(Math.round(passedBox.y)).toBe(Math.round(notPassedBox.y));
-    expect(shortNoteBox.y).toBeGreaterThanOrEqual(passedBox.y + passedBox.height - 1);
-    expect(Math.round(shortNoteBox.x)).toBe(Math.round(passedBox.x));
+    expect(notPassedBox.x).toBeGreaterThan(passedBox.x + passedBox.width - 1);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
     await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
     expect(await sideways(page.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
@@ -544,8 +582,8 @@ for (const [edition, url] of [
   test(`${edition} What's in the box explains the cover sheet, the 7 rule files and the code lists in plain words, each row opening its lines or the code lists`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
-    const story = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Story" });
-    const panel = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "What's in the box" });
+    const story = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Story" });
+    const panel = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "What's in the box" });
     const counted = panel.getByRole("list", { name: "What's in the box, from the cover sheet to the code lists" });
     const notCounted = panel.getByRole("list", { name: "Packaged, but not used for counting" });
     const rows = panel.locator(":is(.ruleFilesRows, .rule-files-rows) > li");
@@ -553,6 +591,7 @@ for (const [edition, url] of [
       await page.goto(url);
       await page.waitForFunction(() => Boolean(window.FDOBench?.access));
       await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
+      await openStoryMore(story);
       await story.getByRole("button", { name: "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.", exact: true }).click();
       await expect(panel).toBeVisible();
     };
@@ -610,11 +649,11 @@ for (const [edition, url] of [
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
 
-    // The card's header row opens the same panel: first button under "More detail", which sits right after Start here.
+    // The card's header row opens the same panel: first button under "More details", which sits right after Start here.
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
     const doorButtons = await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).locator("xpath=..").locator(":scope > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-    expect(doorButtons.indexOf("More detail for VTE Prophylaxis DQM KO")).toBe(doorButtons.indexOf("Start here with VTE Prophylaxis DQM KO") + 1);
+    expect(doorButtons.indexOf("More details for VTE Prophylaxis DQM KO")).toBe(doorButtons.indexOf("Start here with VTE Prophylaxis DQM KO") + 1);
     await openMore(page);
     const boxButton = page.getByRole("button", { name: "Open What's in the box for VTE Prophylaxis DQM KO", exact: true });
     await expect(boxButton).toHaveText(/^What's in the box$/i);
@@ -622,6 +661,7 @@ for (const [edition, url] of [
     expect(headerButtons[0]).toBe("Open What's in the box for VTE Prophylaxis DQM KO");
     await boxButton.click();
     await expect(panel).toBeVisible();
+    await expectTitled(panel);
     await expect(rows).toHaveCount(ROWS.length);
     await expect(panel.locator(".ruleFilesIntro, .rule-files-intro")).toHaveText(/^1 cover sheet says what to count\./);
     await page.keyboard.press("Escape");
@@ -631,7 +671,7 @@ for (const [edition, url] of [
     await openPanel();
     await panel.getByRole("button", { name: "see the code lists", exact: true }).click();
     await expect(panel).toHaveCount(0);
-    const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
+    const config = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Value sets" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);

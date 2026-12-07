@@ -10,6 +10,7 @@ import type { RolesTarget } from "./ko-roles-view";
 
 type Props = {
   objectName: string;
+  heading?: { title: string; subtitle: string } | null;
   paths: string[];
   read: (path: string) => string | undefined;
   onClose: () => void;
@@ -18,7 +19,7 @@ type Props = {
 };
 type Row = { kind: "cover" | "library" | "codeLists"; key: string; name: string; library: string | null; label: string; usesFor: string | null; withoutIt: string | null; target: RolesTarget | null; codeLists: boolean; main: boolean; counted: boolean };
 
-export function KoRuleFilesView({ objectName, paths, read, onClose, onOpenLines, onOpenCodeLists }: Props) {
+export function KoRuleFilesView({ objectName, heading, paths, read, onClose, onOpenLines, onOpenCodeLists }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const model = useMemo(() => buildRuleFilesModel(paths, read), [paths, read]);
   if (!model) return null;
@@ -32,8 +33,8 @@ export function KoRuleFilesView({ objectName, paths, read, onClose, onOpenLines,
     {row.target && onOpenLines && <button type="button" className="ruleFilesLink" onClick={() => onOpenLines(row.target!)} aria-label={`${L.seeLines}: ${row.name}`}>{L.seeLines}</button>}
     {row.codeLists && onOpenCodeLists && <button type="button" className="ruleFilesLink" onClick={onOpenCodeLists}>{L.seeCodeLists}</button>}
   </li>;
-  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog ruleFilesDialog" role="dialog" aria-modal="true" aria-labelledby="ko-rule-files-title">
-    <header><div><span>{L.dialogKicker}</span><h2 id="ko-rule-files-title">{objectName}</h2></div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
+  return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog ruleFilesDialog" role="dialog" aria-modal="true" aria-labelledby="ko-rule-files-title" aria-describedby={heading ? "ko-rule-files-subtitle" : undefined}>
+    <header><div><span>{L.dialogKicker}</span><h2 id="ko-rule-files-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="ko-rule-files-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
     <div className="ruleFilesBody">
       {model.intro && <p className="ruleFilesIntro">{model.intro}</p>}
       {model.split && <p className="ruleFilesNote">{model.split}</p>}

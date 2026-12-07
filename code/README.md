@@ -157,7 +157,7 @@ Overview and Logic buttons; the Bench puts a one-sentence caption and a "How to
 read this picture" line above each (its own words, from `app/ko-story.js`).
 On the CMS108 card, Start here is the only button shown; the others (What's in
 the box, FHIR Data, Config, Overview, Logic, Run and the file count) sit under a
-"More detail" toggle, closed by default. Workshop KO cards are unchanged.
+"More details" toggle, closed by default. Workshop KO cards are unchanged.
 VTE and DQM have acronym bubbles; KO deliberately
 does not.
 In the K view, the CMS108 card adds "Role in the measure", read from the KO's

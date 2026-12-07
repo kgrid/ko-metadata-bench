@@ -61,14 +61,26 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(text.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
     assert.deepEqual(text.steps.map(({ number, label, note, name, open, openLabel }) => ({ number, label, note, name, open, openLabel })), [
       { number: "138", label: "hospital stays", note: null, name: "138 hospital stays", open: null, openLabel: null },
-      { number: "− 28", label: "set aside", note: "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries", name: "28 set aside", open: "excused", openLabel: "Open the list" },
+      { number: "− 28", label: "set aside", note: null, name: "28 set aside", open: "excused", openLabel: "Open the list" },
       { number: "110", label: "stays checked", note: null, name: "110 stays checked", open: null, openLabel: null },
-      { number: "77", label: "passed", note: "prevention given in time, or a recorded reason why not", name: "77 passed", open: "met", openLabel: "Open the list" },
+      { number: "77", label: "passed", note: null, name: "77 passed", open: "met", openLabel: "Open the list" },
       { number: "= 70%", label: "", note: "77 of 110", name: "= 70%", open: null, openLabel: null },
     ]);
-    assert.deepEqual(text.steps[0].noteParts, [
-      { text: "from 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list" }, { text: ", " }, { text: "5 have two stays" },
-    ]);
+    // First view: under 138 only where the stays come from; the rest of each note sits under "More about this".
+    assert.deepEqual(text.steps[0].noteParts, [{ text: "from 140 test patients" }]);
+    assert.equal(text.firstLine, "Test patients, not real care. Click any number to see who's in it.");
+    assert.deepEqual(text.moreNotes, {
+      excused: "28 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.",
+      met: "77 passed: prevention given in time, or a recorded reason why not.",
+      patients: [
+        { text: "Of the 140 test patients" }, { text: ": " }, { text: "7 never qualify", open: "outside", openLabel: "7 never qualify. Open the list" }, { text: ", " }, { text: "5 have two stays" }, { text: "." },
+      ],
+    });
+    assert.deepEqual(X.storyHeading(paths, readFile, "VTE Prophylaxis DQM KO"), {
+      cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+      title: "Blood-clot prevention in hospital",
+      subtitle: "CMS108 · VTE Prophylaxis DQM KO",
+    });
     assert.deepEqual(text.steps[3].beside, { key: "notMet", number: "33", label: "did not pass", name: "33 did not pass", open: "notMet", openLabel: "Open the list" });
     assert.equal(text.rules, "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.");
     assert.equal(text.runLine, "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.");

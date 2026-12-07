@@ -2325,7 +2325,7 @@ textarea:focus { outline-offset: -3px; }
 /* "Start here" story (ko-story-view.tsx): one question, one row of steps (a vertical list on narrow screens), two links, one caution. */
 .koObjectShade > summary .koShadeGraphic.koShadeStory { border-color: #1d1d1f; background: #1d1d1f; color: #fff; }
 .koObjectShade > summary .koShadeGraphic.koShadeStory:hover { border-color: #3a3a3c; background: #3a3a3c; }
-/* Story KOs: one door. START HERE, then a quiet "More detail" toggle; when open, the other card buttons wrap onto their own row. */
+/* Story KOs: one door. START HERE, then a quiet "More details" toggle; when open, the other card buttons wrap onto their own row. */
 .koObjectShade > summary.hasMore { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; row-gap: 4px; padding: 7px 10px; }
 .koObjectShade > summary.hasMore::before { flex: 0 0 12px; }
 .koObjectShade > summary.hasMore strong { flex: 1 0 calc(100% - 16px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2341,6 +2341,17 @@ textarea:focus { outline-offset: -3px; }
 .koGraphicCaption p + p { color: #3a3a3c; font-size: 13px; }
 .koGraphicCaption strong { font-weight: 650; }
 .koGraphicCaption + .koOverviewContent { height: auto; }
+/* Story KOs: a plain line under the card's name, and a grey KO line under the dialog title. */
+.koObjectShade > summary .koShadeLine { flex: 1 0 calc(100% - 16px); margin-left: 16px; color: #6e6e73; font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; }
+.koDialogSubtitle { margin: 2px 0 0; color: #6e6e73; font-size: 13px; font-weight: 500; }
+/* Story: first view, then everything else under "More about this". */
+.storyFirstLine { color: #3a3a3c; font-size: 14px; }
+.storyMoreBlock { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.storyMoreToggle { padding: 0; border: 0; background: none; color: #1d1d1f; font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; }
+.storyMoreToggle:hover { text-decoration: underline; }
+.storyMoreToggle:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
+.storyMore { display: flex; flex-direction: column; gap: 12px; padding-left: 12px; border-left: 3px solid #d2d2d7; }
+.storyMore .storyContext { margin-bottom: 0; }
 .storyBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 20px; padding: 32px 24px; max-width: 1180px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .storyQuestion { margin: 0; color: #1d1d1f; font-size: 28px; font-weight: 700; line-height: 1.25; }
 .storySteps { display: flex; align-items: flex-start; margin: 0; padding: 0; list-style: none; }
@@ -2365,7 +2376,7 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .storySource { font-size: 12px; }
 .storyUnit { display: flex; flex-direction: column; gap: 2px; margin-top: -8px; }
 .storyWindow { margin: 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
-.storyStep-excused, .storyStep-met { flex-grow: 1.6; }
+/* The set-aside and passed notes now sit under "More about this", so every step gets the same width. */
 .storyStep-rate { flex: 0 0 auto; }
 .storyFork { display: flex; flex-direction: column; gap: 6px; }
 .storyStepCard.storyStepBeside { min-height: 0; padding: 10px 14px; background: #f5f5f7; }

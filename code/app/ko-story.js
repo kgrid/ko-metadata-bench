@@ -31,12 +31,19 @@ export const STORY_LABELS = Object.freeze({
   rationaleKicker: "Measure rationale",
   closeRationale: "Close the rationale",
   howToRead: "How to read this picture:",
+  moreAbout: "More about this",
 });
 
 export const MEASURE_WORDING = Object.freeze({
   CMS108FHIRVTEProphylaxis: Object.freeze({
     context: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
     contextSource: "From the measure's own rationale",
+    // The card's line under the KO name, and the title of the KO's dialogs ({name} is the KO's own name).
+    cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+    dialogTitle: "Blood-clot prevention in hospital",
+    dialogSubtitle: "CMS108 · {name}",
+    // The Story's first view ends with this line; everything else sits under "More about this".
+    firstLine: "Test patients, not real care. Click any number to see who's in it.",
     question: "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?",
     unitLine: "We count hospital stays, not people.",
     windowLine: "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
@@ -59,7 +66,7 @@ export const MEASURE_WORDING = Object.freeze({
   }),
 });
 export const GENERIC_WORDING = Object.freeze({
-  context: null, contextSource: null, question: null, unitLine: null, windowLine: null,
+  context: null, contextSource: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
   excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
@@ -338,10 +345,10 @@ export function storyText(model) {
   let steps;
   if (fraction) {
     steps = [
-      { key: "stays", number: String(fraction.stays), label: wording.stays, note: null, noteParts: staysNote(model), open: null },
-      { key: "excused", number: `${MINUS} ${fraction.excused}`, name: `${fraction.excused} ${wording.excused}`, label: wording.excused, note: wording.excusedNote, open: list("excused") },
+      { key: "stays", number: String(fraction.stays), label: wording.stays, note: null, noteParts: staysNote(model).slice(0, 1), open: null },
+      { key: "excused", number: `${MINUS} ${fraction.excused}`, name: `${fraction.excused} ${wording.excused}`, label: wording.excused, note: null, open: list("excused") },
       { key: "checked", number: String(fraction.needed), label: wording.checked, note: null, open: null },
-      { key: "met", number: String(fraction.met), label: wording.met, note: wording.metNote, open: list("met"),
+      { key: "met", number: String(fraction.met), label: wording.met, note: null, open: list("met"),
         beside: { key: "notMet", number: String(fraction.notMet), label: wording.notMet, name: `${fraction.notMet} ${wording.notMet}`, open: list("notMet") } },
       { key: "rate", number: `= ${wholePercent(fraction.rate)}`, label: "", note: `${fraction.met} of ${fraction.needed}`, open: null },
     ];
@@ -354,7 +361,17 @@ export function storyText(model) {
   }
   for (const step of steps) for (const part of step.noteParts ?? []) if (part.open) part.openLabel = `${part.text}. ${STORY_LABELS.openList}`;
   const run = runSentence(model);
+  // The step notes that sit under "More about this": who is set aside, what passes, and the test patients.
+  const [, ...patientRest] = fraction ? staysNote(model) : [];
+  const patientParts = patientRest.length ? [{ text: `Of the ${plural(model.cases, "test patient", "test patients")}` }, ...patientRest, { text: "." }] : null;
+  for (const part of patientParts ?? []) if (part.open) part.openLabel = `${part.text}. ${STORY_LABELS.openList}`;
   return {
+    firstLine: wording.firstLine,
+    moreNotes: {
+      excused: fraction && wording.excusedNote ? `${fraction.excused} ${wording.excused}: ${wording.excusedNote}.` : null,
+      met: fraction && wording.metNote ? `${fraction.met} ${wording.met}: ${wording.metNote}.` : null,
+      patients: patientParts,
+    },
     context: model.rationale && wording.context ? { text: wording.context, link: wording.contextSource } : null,
     question: wording.question,
     unitLine: wording.unitLine,
@@ -410,4 +427,13 @@ export function graphicCaption(model, kind) {
   const text = wording?.[`${kind}Caption`];
   const howTo = wording?.[`${kind}HowTo`];
   return text && howTo ? { text, howTo } : null;
+}
+
+// The card line and dialog title for a measure KO, from MEASURE_WORDING; null for any measure without them.
+// Reads only the Measure resource, so the card does not build the whole story.
+export function storyHeading(paths, read, objectName) {
+  const name = measureFile(paths, read)?.measure?.name;
+  const wording = typeof name === "string" && Object.hasOwn(MEASURE_WORDING, name) ? MEASURE_WORDING[name] : null;
+  if (!wording?.dialogTitle || !wording.dialogSubtitle) return null;
+  return { cardLine: wording.cardLine ?? null, title: wording.dialogTitle, subtitle: wording.dialogSubtitle.replace("{name}", objectName) };
 }
