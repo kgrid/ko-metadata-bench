@@ -91,7 +91,7 @@ test("measure-specific words come only from the wording table, keyed by the Meas
   const cms108 = X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis"));
   assert.equal(cms108.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
   assert.equal(cms108.unitLine, "We count hospital stays, not people.");
-  assert.equal(cms108.windowLine, "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.");
+  assert.equal(cms108.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
   assert.deepEqual(stepText(cms108.steps).slice(0, 4).map((line) => line.split(" | ").slice(0, 2).join(" | ")), ["4 | hospital stays", "− 1 | set aside", "3 | stays checked", "2 | passed"]);
   assert.equal(cms108.steps[3].note, "prevention given in time, or a recorded reason why not");
   assert.equal(cms108.steps[3].beside.note, undefined, "nothing under 33");

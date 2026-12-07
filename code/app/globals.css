@@ -2325,6 +2325,22 @@ textarea:focus { outline-offset: -3px; }
 /* "Start here" story (ko-story-view.tsx): one question, one row of steps (a vertical list on narrow screens), two links, one caution. */
 .koObjectShade > summary .koShadeGraphic.koShadeStory { border-color: #1d1d1f; background: #1d1d1f; color: #fff; }
 .koObjectShade > summary .koShadeGraphic.koShadeStory:hover { border-color: #3a3a3c; background: #3a3a3c; }
+/* Story KOs: one door. START HERE, then a quiet "More detail" toggle; when open, the other card buttons wrap onto their own row. */
+.koObjectShade > summary.hasMore { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; row-gap: 4px; padding: 7px 10px; }
+.koObjectShade > summary.hasMore::before { flex: 0 0 12px; }
+.koObjectShade > summary.hasMore strong { flex: 1 0 calc(100% - 16px); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.koObjectShade > summary.hasMore .koShadeStory { width: auto; min-width: 44px; margin-left: auto; }
+.koObjectShade > summary .koShadeMore { height: 21px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: #3a3a3c; font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.koObjectShade > summary .koShadeMore:hover { color: #1d1d1f; text-decoration: underline; }
+.koObjectShade > summary .koShadeMore:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
+.koObjectShade > summary .koShadeMoreItems { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; }
+.koObjectShade > summary .koShadeMoreItems > .koShadeGraphic.koShadeGraphic { width: auto; min-width: 44px; margin-left: 0; }
+/* Story KOs: a plain caption above the OVERVIEW and LOGIC images. */
+.koGraphicCaption { flex: 0 0 auto; padding: 10px 16px 0; max-width: 1100px; }
+.koGraphicCaption p { margin: 0 0 4px; color: #1d1d1f; font-size: 14px; line-height: 1.45; }
+.koGraphicCaption p + p { color: #3a3a3c; font-size: 13px; }
+.koGraphicCaption strong { font-weight: 650; }
+.koGraphicCaption + .koOverviewContent { height: auto; }
 .storyBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 20px; padding: 32px 24px; max-width: 1180px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .storyQuestion { margin: 0; color: #1d1d1f; font-size: 28px; font-weight: 700; line-height: 1.25; }
 .storySteps { display: flex; align-items: flex-start; margin: 0; padding: 0; list-style: none; }

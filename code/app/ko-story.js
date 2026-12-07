@@ -30,6 +30,7 @@ export const STORY_LABELS = Object.freeze({
   openInFhirData: "Open in FHIR DATA",
   rationaleKicker: "Measure rationale",
   closeRationale: "Close the rationale",
+  howToRead: "How to read this picture:",
 });
 
 export const MEASURE_WORDING = Object.freeze({
@@ -38,24 +39,30 @@ export const MEASURE_WORDING = Object.freeze({
     contextSource: "From the measure's own rationale",
     question: "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?",
     unitLine: "We count hospital stays, not people.",
-    windowLine: "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.",
+    windowLine: "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
     stays: "hospital stays",
     excused: "set aside",
     checked: "stays checked",
     met: "passed",
     notMet: "did not pass",
-    excusedNote: "stay under 2 days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
+    excusedNote: "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
     metNote: "prevention given in time, or a recorded reason why not",
     metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
     answerKey: "CMS's answer key",
     footer: "These test patients come with the measure, built to check its rules.",
     outcomeNote: "The measure checks whether prevention was given, not whether anyone got a clot.",
+    // Shown above the KO's own OVERVIEW and LOGIC images; not part of the images.
+    overviewCaption: "One picture of the whole measure: which hospital stays count, what makes a stay pass, and what sets a stay aside.",
+    overviewHowTo: "Read top to bottom. The four boxes are the ways a stay passes; any one is enough. The grey chips are the reasons a stay is set aside.",
+    logicCaption: "The same rules as a flowchart, following one test patient (case 66) through them.",
+    logicHowTo: "Start at question 1 and follow the arrows. Questions 3 to 5 are drawn in order, but the rules check them all at once: any one yes is a pass. The bar at the bottom shows which days count as on time.",
   }),
 });
 export const GENERIC_WORDING = Object.freeze({
   context: null, contextSource: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
   excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key", footer: null, outcomeNote: null,
+  overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
 });
 
 const CASE_FILE = /^test\/cases\/([^/]+)\/([^/]+\.json)$/;
@@ -394,4 +401,13 @@ export function storyList(model, bucket) {
     reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
     cases: cases.map((item) => ({ id: item.id, label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`, description: item.description, result: caseResult(item, bucket) })),
   };
+}
+
+// The caption above the OVERVIEW ("overview") or LOGIC ("logic") image: { text, howTo }, or null when this
+// measure has no caption (every KO without a Story, and any measure not in MEASURE_WORDING).
+export function graphicCaption(model, kind) {
+  const wording = model?.wording;
+  const text = wording?.[`${kind}Caption`];
+  const howTo = wording?.[`${kind}HowTo`];
+  return text && howTo ? { text, howTo } : null;
 }

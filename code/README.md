@@ -143,8 +143,8 @@ actions tied to the current ChatGPT user. Leave public content anonymous.
 
 ## CMS108 preview on `cms108ko`
 
-The two editions contain the same 1,303 files from `CMS108KOf_2f4a274.zip`
-(made with `git archive --prefix=CMS108KOf/` from KO commit 2f4a274), byte for
+The two editions contain the same 1,304 files from `CMS108KOf_8b84c8f.zip`
+(made with `git archive --prefix=CMS108KOf/` from KO commit 8b84c8f), byte for
 byte, with no edits; `metadata.json` is the KO's own. Full VSAC value set
 expansions are licensed and are not part of the KO, so they are not in either
 edition; the KO describes them as an external dependency. The KO ships
@@ -153,7 +153,12 @@ edition; the KO describes them as an external dependency. The KO ships
 Before loading, the ZIP passed the KO's `auxiliary/tools/check_package.sh`
 (no VSAC files, no VSAC hashes, no claim that full VSAC is included).
 The KO's `graphic.abstract.webp` and `graphic.logic.webp` give its card the
-Overview and Logic buttons. VTE and DQM have acronym bubbles; KO deliberately
+Overview and Logic buttons; the Bench puts a one-sentence caption and a "How to
+read this picture" line above each (its own words, from `app/ko-story.js`).
+On the CMS108 card, Start here is the only button shown; the others (What's in
+the box, FHIR Data, Config, Overview, Logic, Run and the file count) sit under a
+"More detail" toggle, closed by default. Workshop KO cards are unchanged.
+VTE and DQM have acronym bubbles; KO deliberately
 does not.
 In the K view, the CMS108 card adds "Role in the measure", read from the KO's
 `auxiliary/aux-documentation/library-roles.json` (declared in `metadata.json`):

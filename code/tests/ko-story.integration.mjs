@@ -58,10 +58,10 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     });
     assert.equal(text.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
     assert.equal(text.unitLine, "We count hospital stays, not people.");
-    assert.equal(text.windowLine, "For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.");
+    assert.equal(text.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
     assert.deepEqual(text.steps.map(({ number, label, note, name, open, openLabel }) => ({ number, label, note, name, open, openLabel })), [
       { number: "138", label: "hospital stays", note: null, name: "138 hospital stays", open: null, openLabel: null },
-      { number: "− 28", label: "set aside", note: "stay under 2 days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries", name: "28 set aside", open: "excused", openLabel: "Open the list" },
+      { number: "− 28", label: "set aside", note: "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries", name: "28 set aside", open: "excused", openLabel: "Open the list" },
       { number: "110", label: "stays checked", note: null, name: "110 stays checked", open: null, openLabel: null },
       { number: "77", label: "passed", note: "prevention given in time, or a recorded reason why not", name: "77 passed", open: "met", openLabel: "Open the list" },
       { number: "= 70%", label: "", note: "77 of 110", name: "= 70%", open: null, openLabel: null },

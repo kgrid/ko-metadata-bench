@@ -1,9 +1,20 @@
 import { expect, test } from "@playwright/test";
 
+const CAPTIONS = {
+  overview: ["One picture of the whole measure: which hospital stays count, what makes a stay pass, and what sets a stay aside.", "How to read this picture: Read top to bottom. The four boxes are the ways a stay passes; any one is enough. The grey chips are the reasons a stay is set aside."],
+  logic: ["The same rules as a flowchart, following one test patient (case 66) through them.", "How to read this picture: Start at question 1 and follow the arrows. Questions 3 to 5 are drawn in order, but the rules check them all at once: any one yes is a pass. The bar at the bottom shows which days count as on time."],
+};
+
 for (const [edition, url] of [
   ["server", "http://127.0.0.1:3100/"],
   ["standalone", new URL("../outputs/Knowledge-Object-Workbench.html", import.meta.url).href],
 ]) {
+  // The CMS108 card has one door, START HERE; every other card button sits under "More detail".
+  const openMore = async (page) => {
+    const more = page.getByRole("button", { name: "More detail for VTE Prophylaxis DQM KO", exact: true });
+    if (await more.getAttribute("aria-expanded") !== "true") await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+  };
   test(`${edition} exposes the CMS108 files, Overview and Logic graphics, and core metadata without a KA or Runner`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -12,6 +23,30 @@ for (const [edition, url] of [
     await expect(page.getByRole("heading", { name: "Knowledge Objects", exact: true })).toBeVisible();
     await expect(page.getByText("Instrument set: 1 embedded knowledge object", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Knowledge Assembly", exact: true })).toHaveCount(0);
+
+    // One door: closed by default, the card shows START HERE and the "More detail" toggle only.
+    const summary = page.locator(":is(.koObjectShade, .ko-object-shade) > summary").filter({ hasText: "VTE Prophylaxis DQM KO" });
+    const more = summary.getByRole("button", { name: "More detail for VTE Prophylaxis DQM KO", exact: true });
+    // The card's own buttons (the acronym bubbles inside the name are left out).
+    const cardButtons = () => summary.locator(":scope > button, :scope > :is(.koShadeMoreItems, .ko-shade-more-items) > button").evaluateAll((buttons) => buttons.filter((button) => button.checkVisibility()).map((button) => button.getAttribute("aria-label")));
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    await expect(more).toHaveText("More detail ▸");
+    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More detail for VTE Prophylaxis DQM KO"]);
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "true");
+    await expect(more).toHaveText("More detail ▾");
+    expect(await page.locator(":is(.koObjectShade, .ko-object-shade)").evaluate((details) => details.open)).toBe(false);
+    const moreItems = page.locator(`#${await more.getAttribute("aria-controls")}`);
+    expect(await moreItems.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.textContent.trim().toUpperCase()))).toEqual(["WHAT'S IN THE BOX", "FHIR DATA", "CONFIG", "OVERVIEW", "LOGIC", "RUN", "1304 FILES"]);
+    expect((await cardButtons()).length).toBe(9);
+    // The opened row sits below START HERE.
+    const [doorBox, firstItemBox] = await Promise.all([summary.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).boundingBox(), moreItems.getByRole("button").first().boundingBox()]);
+    expect(firstItemBox.y).toBeGreaterThan(doorBox.y + doorBox.height - 1);
+    await more.click();
+    await expect(more).toHaveAttribute("aria-expanded", "false");
+    expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More detail for VTE Prophylaxis DQM KO"]);
+    await more.click();
+
     await expect(page.getByRole("button", { name: /^VTE Prophylaxis DQM KO Runner unavailable$/ })).toBeDisabled();
     for (const [kind, heading] of [["overview", "Knowledge Object Overview"], ["logic", "Knowledge Object Logic"]]) {
       const graphicButton = page.getByRole("button", { name: `Open VTE Prophylaxis DQM KO ${kind}`, exact: true });
@@ -19,6 +54,7 @@ for (const [edition, url] of [
       await graphicButton.click();
       const dialog = page.getByRole("dialog").filter({ hasText: heading });
       await expect(dialog).toBeVisible();
+      await expect(dialog.locator(":is(.koGraphicCaption, .ko-graphic-caption) p")).toHaveText(CAPTIONS[kind]);
       await expect(dialog.locator("img")).toHaveJSProperty("complete", true);
       await expect.poll(() => dialog.locator("img").evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
       await page.keyboard.press("Escape");
@@ -46,6 +82,7 @@ for (const [edition, url] of [
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    await openMore(page);
     await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "FHIR Test Data" });
     await expect(dialog).toBeVisible();
@@ -184,6 +221,7 @@ for (const [edition, url] of [
     page.on("pageerror", (error) => pageErrors.push(error.message));
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    await openMore(page);
     await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO evaluation configuration", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
     await expect(dialog).toBeVisible();
@@ -367,18 +405,19 @@ for (const [edition, url] of [
     await expect(headerButtons.first()).toHaveText(/^start here$/i);
     const fill = (locator) => locator.evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
+    await openMore(page);
     expect(await fill(page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }))).toBe("rgb(255, 255, 255)");
 
     await openStory();
     await expect(body.locator(":is(.storyContext, .story-context) p")).toHaveText("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.");
     await expect(story.getByText("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?", { exact: true })).toBeVisible();
     await expect(story.getByText("We count hospital stays, not people.", { exact: true })).toBeVisible();
-    await expect(story.getByText("For stays with surgery that ends the day after admission, the day of or the day after the surgery also counts.", { exact: true })).toBeVisible();
+    await expect(story.getByText("For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.", { exact: true })).toBeVisible();
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) strong")).toHaveText(["138", "− 28", "110", "77", "33", "= 70%"]);
     await expect(steps.locator(":is(.storyStepCard, .story-step-card) span")).toHaveText(["hospital stays", "set aside", "stays checked", "passed", "did not pass"]);
     await expect(steps.locator(".storyNote, .story-note")).toHaveText([
       "from 140 test patients: 7 never qualify, 5 have two stays",
-      "stay under 2 days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
+      "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
       "prevention given in time, or a recorded reason why not",
       "77 of 110",
     ]);
@@ -481,6 +520,7 @@ for (const [edition, url] of [
     const config = page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Evaluation Configuration" });
     await expect(config.getByRole("tab", { name: "Why 139 of 140" })).toHaveAttribute("aria-selected", "true");
     await closeAll();
+    await openMore(page);
     await page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO evaluation configuration", exact: true }).click();
     await expect(config.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     await closeAll();
@@ -570,13 +610,16 @@ for (const [edition, url] of [
       await expect(page.getByRole("dialog")).toHaveCount(0);
     }
 
-    // The card's header row opens the same panel from a button right after Start here.
+    // The card's header row opens the same panel: first button under "More detail", which sits right after Start here.
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    const doorButtons = await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).locator("xpath=..").locator(":scope > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
+    expect(doorButtons.indexOf("More detail for VTE Prophylaxis DQM KO")).toBe(doorButtons.indexOf("Start here with VTE Prophylaxis DQM KO") + 1);
+    await openMore(page);
     const boxButton = page.getByRole("button", { name: "Open What's in the box for VTE Prophylaxis DQM KO", exact: true });
     await expect(boxButton).toHaveText(/^What's in the box$/i);
     const headerButtons = await boxButton.locator("xpath=..").locator(":scope > button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
-    expect(headerButtons.indexOf("Open What's in the box for VTE Prophylaxis DQM KO")).toBe(headerButtons.indexOf("Start here with VTE Prophylaxis DQM KO") + 1);
+    expect(headerButtons[0]).toBe("Open What's in the box for VTE Prophylaxis DQM KO");
     await boxButton.click();
     await expect(panel).toBeVisible();
     await expect(rows).toHaveCount(ROWS.length);
