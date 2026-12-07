@@ -1681,6 +1681,8 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .knowledgeObjectsExercise > p { margin: 7px 0 22px; color: #8e8e93; font-size: 12px; }
 .koSingle { width: min(940px, 100%); margin-top: 18px; }
 .koGrid { width: min(1040px, 100%); display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; gap: 14px; margin-top: 18px; }
+/* One KO only: the same one-column width, centred under the heading row (two or more cards: unchanged). */
+@media (min-width: 781px) { .koGrid:has(> :only-child) { grid-template-columns: minmax(0, calc((100% - 14px) / 2)); justify-content: center; } }
 .koObjectShade { min-width: 0; overflow: hidden; border: 1px solid #c7c7cc; border-radius: 12px; background: rgba(255,255,255,.7); }
 .koObjectShade > summary { min-height: 42px; display: grid; grid-template-columns: auto minmax(0,1fr) 68px 44px 44px 64px; align-items: center; gap: 4px; padding: 0 10px; background: #eeeef0; color: #1d1d1f; cursor: pointer; list-style: none; }
 .koObjectShade > summary::-webkit-details-marker { display: none; }

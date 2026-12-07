@@ -497,6 +497,32 @@ for (const [edition, url] of [
     expect(pageErrors).toEqual([]);
   });
 
+  test(`${edition} a single KO card is centred under the Knowledge Objects heading row, one column wide`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    const measure = () => page.evaluate(() => {
+      const grid = document.querySelector(".koGrid, .ko-grid"), row = document.querySelector(".knowledgeObjectsExercise .viewTitle, .knowledge-objects-exercise .view-title");
+      const box = (element) => element.getBoundingClientRect();
+      return { cards: grid.children.length, grid: { left: box(grid).left, width: box(grid).width }, card: { left: box(grid.firstElementChild).left, width: box(grid.firstElementChild).width }, rowCentre: box(row).left + box(row).width / 2, gap: parseFloat(getComputedStyle(grid).columnGap), sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+    });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    const wide = await measure();
+    expect(wide.cards).toBe(1);
+    expect(wide.gap).toBe(14);
+    expect(Math.abs(wide.card.width - (wide.grid.width - wide.gap) / 2), "one column of the two-column grid").toBeLessThanOrEqual(1);
+    expect(Math.abs(wide.card.left + wide.card.width / 2 - wide.rowCentre), "centred on the heading row").toBeLessThanOrEqual(1);
+    expect(Math.abs(wide.card.left + wide.card.width / 2 - (wide.grid.left + wide.grid.width / 2))).toBeLessThanOrEqual(1);
+    expect(wide.sideways).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 600, height: 900 });
+    const narrow = await measure();
+    expect(Math.abs(narrow.card.width - narrow.grid.width), "full width at 600px, as before").toBeLessThanOrEqual(1);
+    expect(Math.abs(narrow.card.left - narrow.grid.left)).toBeLessThanOrEqual(1);
+    expect(narrow.sideways).toBeLessThanOrEqual(0);
+    expect(pageErrors).toEqual([]);
+  });
+
   test(`${edition} Start here shows CMS108 as a fraction and a result bar; 7, 28, 77, 33 and 110 open their test patients`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
