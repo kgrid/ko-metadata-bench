@@ -116,7 +116,7 @@ for (const [edition, url] of [
     const summary = page.locator(":is(.koObjectShade, .ko-object-shade) > summary").filter({ hasText: "VTE Prophylaxis DQM KO" });
     const more = summary.getByRole("button", { name: "More details for VTE Prophylaxis DQM KO", exact: true });
     // The card's own buttons (the acronym bubbles inside the name are left out).
-    const cardButtons = () => summary.locator(":scope > button, :scope > :is(.koShadeMoreItems, .ko-shade-more-items) > button").evaluateAll((buttons) => buttons.filter((button) => button.checkVisibility()).map((button) => button.getAttribute("aria-label")));
+    const cardButtons = () => summary.locator(":scope > button, :scope > :is(.koShadeDoors, .ko-shade-doors) > button, :scope > :is(.koShadeMoreItems, .ko-shade-more-items) > button").evaluateAll((buttons) => buttons.filter((button) => button.checkVisibility()).map((button) => button.getAttribute("aria-label")));
     await expect(more).toHaveAttribute("aria-expanded", "false");
     await expect(more).toHaveText("More details ▸");
     // One plain line under the name, between the name and the buttons.
@@ -129,8 +129,18 @@ for (const [edition, url] of [
     await expect(cardSubtitle).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
     await expect(cardSubtitle).toHaveClass(/koShadeSubtitle|ko-shade-subtitle/);
     const cardStyle = (locator) => locator.evaluate((element) => { const style = getComputedStyle(element); return [style.color, style.fontSize, style.fontWeight].join(" | "); });
-    expect(await cardStyle(cardTitle)).toBe("rgb(29, 29, 31) | 12px | 650");
-    expect(await cardStyle(cardSubtitle)).toBe("rgb(110, 110, 115) | 11px | 400");
+    // Type scale: title 17px, grey line 12px, card line 14px (at most 60ch, no lone last word).
+    expect(await cardStyle(cardTitle)).toBe("rgb(29, 29, 31) | 17px | 650");
+    expect(await cardStyle(cardSubtitle)).toBe("rgb(110, 110, 115) | 12px | 400");
+    expect(await cardStyle(cardLine)).toBe("rgb(58, 58, 60) | 14px | 400");
+    expect(await cardLine.evaluate((element) => {
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:absolute;visibility:hidden;display:block;width:60ch;font:inherit";
+      element.append(probe);
+      const sixtyCh = probe.getBoundingClientRect().width;
+      probe.remove();
+      return Math.abs(parseFloat(getComputedStyle(element).maxWidth) - sixtyCh) <= 1 && getComputedStyle(element).textWrap.includes("pretty");
+    })).toBe(true);
     await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAccessibleName("Blood-clot prevention in hospital CMS108 · VTE Prophylaxis DQM KO");
     // The acronym hovers stay on the small line; the title has none.
     await expect(cardSubtitle.locator(".acronymBubbleAnchor")).toHaveText(["VTE", "DQM"]);
@@ -145,6 +155,22 @@ for (const [edition, url] of [
     expect(doorTop.y).toBeGreaterThanOrEqual(lineBox.y + lineBox.height - 1);
     // START HERE and More details sit left, directly under the card line, on one row.
     for (const box of [titleBox, subtitleBox]) expect(Math.abs(box.x - lineBox.x)).toBeLessThanOrEqual(1);
+    // Even rhythm: 4px title → grey line, 10px grey line → card line, 14px card line → buttons; equal top and bottom padding.
+    expect(Math.abs(subtitleBox.y - (titleBox.y + titleBox.height) - 4)).toBeLessThanOrEqual(1);
+    expect(Math.abs(lineBox.y - (subtitleBox.y + subtitleBox.height) - 10)).toBeLessThanOrEqual(1);
+    expect(Math.abs(doorTop.y - (lineBox.y + lineBox.height) - 14)).toBeLessThanOrEqual(1);
+    const summaryBox = await summary.boundingBox();
+    expect(Math.abs(titleBox.y - summaryBox.y - 14), "14px above the title").toBeLessThanOrEqual(1);
+    expect(Math.abs(summaryBox.y + summaryBox.height - (doorTop.y + doorTop.height) - 14), "14px below the buttons").toBeLessThanOrEqual(1);
+    // The card line fits on one row at full width.
+    expect(lineBox.height).toBeLessThan(2 * 14 * 1.4 - 1);
+    // The chevron: one, before the title, centred on its first line; it turns when the card opens.
+    const chevron = (element, which) => element.evaluate((node, pseudo) => { const style = getComputedStyle(node, pseudo); return [style.content, style.top, style.height, style.alignItems, style.transform].join(" | "); }, which);
+    expect((await chevron(summary, "::before")).startsWith("none")).toBe(true);
+    const titleLine = await cardTitle.evaluate((element) => getComputedStyle(element).lineHeight);
+    expect(titleLine).toBe("22px");
+    expect(await chevron(cardTitle, "::before")).toBe(`"›" | 0px | ${titleLine} | center | matrix(1, 0, 0, 1, 0, 0)`);
+    expect(await cardTitle.evaluate((element) => { const style = getComputedStyle(element, "::before"); return [style.left, style.width, style.color, style.fontSize].join(" | "); })).toBe("-16px | 12px | rgb(110, 110, 115) | 18px");
     expect(Math.abs(doorTop.x - lineBox.x), "START HERE lines up with the card line").toBeLessThanOrEqual(1);
     expect(Math.abs(moreBox.y + moreBox.height / 2 - (doorTop.y + doorTop.height / 2))).toBeLessThanOrEqual(1);
     expect(moreBox.x).toBeGreaterThanOrEqual(doorTop.x + doorTop.width);
@@ -536,14 +562,31 @@ for (const [edition, url] of [
     const wide = await measure();
     expect(wide.cards).toBe(1);
     expect(wide.gap).toBe(14);
-    expect(Math.abs(wide.card.width - (wide.grid.width - wide.gap) / 2), "one column of the two-column grid").toBeLessThanOrEqual(1);
+    expect(wide.card.width, "at least one column of the two-column grid").toBeGreaterThanOrEqual((wide.grid.width - wide.gap) / 2 - 1);
+    expect(wide.card.width, "only as wide as its content needs").toBeLessThanOrEqual((wide.grid.width - wide.gap) / 2 + 40);
     expect(Math.abs(wide.card.left + wide.card.width / 2 - wide.rowCentre), "centred on the heading row").toBeLessThanOrEqual(1);
     expect(Math.abs(wide.card.left + wide.card.width / 2 - (wide.grid.left + wide.grid.width / 2))).toBeLessThanOrEqual(1);
     expect(wide.sideways).toBeLessThanOrEqual(0);
+    // Opening the card does not change its width; nor does opening More details.
+    await page.locator(":is(.koShadeTitle, .ko-shade-title)").click();
+    await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAttribute("open", "");
+    const opened = await measure();
+    expect(Math.abs(opened.card.width - wide.card.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(opened.card.left - wide.card.left)).toBeLessThanOrEqual(1);
+    await page.getByRole("button", { name: "More details for VTE Prophylaxis DQM KO", exact: true }).click();
+    const withMore = await measure();
+    expect(Math.abs(withMore.card.width - wide.card.width)).toBeLessThanOrEqual(1);
+    // The chevron turns when the card opens.
+    await expect.poll(() => page.locator(":is(.koShadeTitle, .ko-shade-title)").evaluate((element) => getComputedStyle(element, "::before").transform)).toBe("matrix(0, 1, -1, 0, 0, 0)");
+    await page.locator(":is(.koShadeTitle, .ko-shade-title)").click();
     await page.setViewportSize({ width: 600, height: 900 });
     const narrow = await measure();
     expect(Math.abs(narrow.card.width - narrow.grid.width), "full width at 600px, as before").toBeLessThanOrEqual(1);
     expect(Math.abs(narrow.card.left - narrow.grid.left)).toBeLessThanOrEqual(1);
+    // At 600px the card line wraps at most once, inside the card.
+    const lineAt600 = await page.locator(":is(.koShadeLine, .ko-shade-line)").evaluate((element) => { const box = element.getBoundingClientRect(), card = element.closest("details").getBoundingClientRect(); return { height: box.height, inside: box.right <= card.right - 16 + 0.5 }; });
+    expect(lineAt600.height).toBeLessThan(3 * 14 * 1.4 - 1);
+    expect(lineAt600.inside).toBe(true);
     expect(narrow.sideways).toBeLessThanOrEqual(0);
     expect(pageErrors).toEqual([]);
   });

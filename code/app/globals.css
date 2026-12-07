@@ -1681,8 +1681,10 @@ body:has(> .assemblyCaseBackdrop) > main { height: 100dvh; min-height: 0; overfl
 .knowledgeObjectsExercise > p { margin: 7px 0 22px; color: #8e8e93; font-size: 12px; }
 .koSingle { width: min(940px, 100%); margin-top: 18px; }
 .koGrid { width: min(1040px, 100%); display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); align-items: start; gap: 14px; margin-top: 18px; }
-/* One KO only: the same one-column width, centred under the heading row (two or more cards: unchanged). */
-@media (min-width: 781px) { .koGrid:has(> :only-child) { grid-template-columns: minmax(0, calc((100% - 14px) / 2)); justify-content: center; } }
+/* One KO only: at least one column wide (wider if its content needs it), centred under the heading row (two or more cards: unchanged). */
+@media (min-width: 781px) { .koGrid:has(> :only-child) { grid-template-columns: minmax(calc((100% - 14px) / 2), max-content); justify-content: center; } }
+/* The opened card's facts fill the card; they don't widen it. */
+.koGrid:has(> :only-child) > .koObjectShade > .koSummaryFacetList { contain: inline-size; }
 .koObjectShade { min-width: 0; overflow: hidden; border: 1px solid #c7c7cc; border-radius: 12px; background: rgba(255,255,255,.7); }
 .koObjectShade > summary { min-height: 42px; display: grid; grid-template-columns: auto minmax(0,1fr) 68px 44px 44px 64px; align-items: center; gap: 4px; padding: 0 10px; background: #eeeef0; color: #1d1d1f; cursor: pointer; list-style: none; }
 .koObjectShade > summary::-webkit-details-marker { display: none; }
@@ -2344,11 +2346,20 @@ textarea:focus { outline-offset: -3px; }
 .koGraphicCaption strong { font-weight: 650; }
 .koGraphicCaption + .koOverviewContent { height: auto; }
 /* Story KOs: a plain line under the card's name, and a grey KO line under the dialog title. */
-.koObjectShade > summary.hasMore .koShadeTitle { flex: 1 0 calc(100% - 16px); min-width: 0; color: #1d1d1f; font-size: 12px; font-weight: 650; }
-.koObjectShade > summary.hasMore strong.koShadeSubtitle { flex: 1 0 calc(100% - 16px); margin: -2px 0 0 16px; color: #6e6e73; font-size: 11px; font-weight: 400; }
-.koObjectShade > summary.hasMore .koShadeGraphic.koShadeStory.koShadeStory { margin-left: 16px; }
-.koObjectShade > summary.hasMore .koShadeMoreItems { justify-content: flex-start; margin-left: 16px; }
-.koObjectShade > summary.hasMore .koShadeMoreItems > .koShadeGraphic.koShadeGraphic { margin-left: 0; }
+/* Story KO card with a plain title: title 17px, grey line 12px, card line 14px (max 60ch); 4/10/14px rhythm; one left edge;
+   the chevron sits before the title, centred on its first line. START HERE and More details share one row (koShadeDoors). */
+.koShadeDoors { display: contents; }
+.koObjectShade > summary.hasTitle { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: flex-start; gap: 0; padding: 14px 16px 14px 32px; }
+.koObjectShade > summary.hasTitle::before { content: none; }
+.koObjectShade > summary.hasTitle .koShadeTitle { position: relative; max-width: 100%; color: #1d1d1f; font-size: 17px; font-weight: 650; line-height: 22px; }
+.koObjectShade > summary.hasTitle .koShadeTitle::before { content: "›"; position: absolute; top: 0; left: -16px; width: 12px; height: 22px; display: flex; align-items: center; justify-content: center; color: #6e6e73; font-size: 18px; font-weight: 400; transform: rotate(90deg); transition: transform .15s ease; }
+.koObjectShade:not([open]) > summary.hasTitle .koShadeTitle::before { transform: rotate(0deg); }
+.koObjectShade > summary.hasTitle strong.koShadeSubtitle { max-width: 100%; margin: 4px 0 0; overflow: visible; color: #6e6e73; font-size: 12px; font-weight: 400; line-height: 16px; white-space: normal; }
+.koObjectShade > summary.hasTitle .koShadeLine { max-width: 60ch; margin: 10px 0 0; color: #3a3a3c; font-size: 14px; line-height: 1.4; text-wrap: pretty; }
+.koObjectShade > summary.hasTitle .koShadeDoors { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 14px; }
+.koObjectShade > summary.hasTitle .koShadeGraphic.koShadeStory.koShadeStory { margin-left: 0; }
+.koObjectShade > summary.hasTitle .koShadeMoreItems { flex: none; justify-content: flex-start; margin: 4px 0 0; }
+.koObjectShade > summary.hasTitle .koShadeMoreItems > .koShadeGraphic.koShadeGraphic { margin-left: 0; }
 .koObjectShade > summary .koShadeLine { flex: 1 0 calc(100% - 16px); margin-left: 16px; color: #6e6e73; font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; }
 .koDialogSubtitle { margin: 2px 0 0; color: #6e6e73; font-size: 13px; font-weight: 500; }
 /* Story: first view, then everything else under "More about this". */
