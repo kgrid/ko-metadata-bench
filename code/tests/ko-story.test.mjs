@@ -113,7 +113,20 @@ test("the context lines and their source appear only when the Measure has a rati
   assert.equal(X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis")).context, null);
   const model = withMeasureName("CMS108FHIRVTEProphylaxis", {}, { rationale: "First paragraph.\n\nSecond paragraph." });
   assert.deepEqual(X.storyText(model).context, { text: X.MEASURE_WORDING.CMS108FHIRVTEProphylaxis.context, link: "From the measure's own rationale" });
-  assert.deepEqual(model.rationale, { text: "First paragraph.\n\nSecond paragraph.", file: "src/measure/M.json", line: 7 }, "the line \"rationale\" is written on, counting the pretty-printed library array");
+  assert.deepEqual(model.rationale, { text: "First paragraph.\n\nSecond paragraph.", file: "src/measure/M.json", line: 7, brief: null }, "the line \"rationale\" is written on, counting the pretty-printed library array; no \"In brief\" when its sentences aren't in the text");
+});
+
+test("\"In brief\" shows the wording table's sentences only when every one is in the rationale, word for word", () => {
+  const quotes = X.MEASURE_WORDING.CMS108FHIRVTEProphylaxis.rationaleBrief;
+  assert.equal(quotes.length, 4);
+  const full = `Opening. ${quotes[0]} ${quotes[1]}\n\nMiddle. ${quotes[2]}\n\n${quotes[3]} Close.`;
+  assert.deepEqual(withMeasureName("CMS108FHIRVTEProphylaxis", {}, { rationale: full }).rationale.brief, { heading: "In brief", items: [...quotes], fullHeading: "Full text, as written by CMS" });
+  // One sentence changed by a single character in the Measure: no "In brief" at all, nothing paraphrased.
+  const edited = full.replace("(Maynard, 2016).", "(Maynard 2016).");
+  assert.equal(withMeasureName("CMS108FHIRVTEProphylaxis", {}, { rationale: edited }).rationale.brief, null);
+  assert.equal(withMeasureName("CMS108FHIRVTEProphylaxis", {}, { rationale: full.replace(quotes[3], "") }).rationale.brief, null);
+  // Other measures have no "In brief".
+  assert.equal(withMeasureName("SomeOtherMeasure", {}, { rationale: full }).rationale.brief, null);
 });
 
 test("the note under the stays counts outside cases and multi-stay cases", () => {

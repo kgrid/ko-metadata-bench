@@ -332,6 +332,26 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.match(lines[2063], /^\s*"rationale"\s*:/);
     assert.equal(model.rationale.text, JSON.parse(readFile(file)).rationale);
     assert.ok(model.rationale.text.startsWith("The estimated annual incidence of deep-vein thrombosis (DVT) and pulmonary embolism (PE)"));
+    // "In brief": 4 sentences, each found word for word in Measure.rationale as the file holds it, in the text's own order.
+    const measureRationale = JSON.parse(readFile(file)).rationale;
+    assert.deepEqual(model.rationale.brief, {
+      heading: "In brief",
+      items: [
+        "The estimated annual incidence of deep-vein thrombosis (DVT) and pulmonary embolism (PE), known collectively as venous thromboembolism (VTE), ranges from 350,000 to 600,000 (Maynard, 2016).",
+        "VTE is a known complication of hospitalization, frequently extending the length of stay and increasing hospital mortality (Maynard, 2016).",
+        "The majority of fatal events occur as sudden or abrupt death, underscoring the importance of prevention as the most critical action step for reducing death from PE (Geerts et al., 2008).",
+        "Despite its proven effectiveness, VTE prophylaxis remains underused or inappropriately used in both medical and surgical patients (Kahn et al., 2018).",
+      ],
+      fullHeading: "Full text, as written by CMS",
+    });
+    for (const quote of model.rationale.brief.items) assert.ok(measureRationale.includes(quote), quote);
+    const at = model.rationale.brief.items.map((quote) => measureRationale.indexOf(quote));
+    assert.deepEqual(at, [...at].sort((a, b) => a - b));
+    // Each is a whole sentence: it starts the text or a paragraph, or follows the end of another sentence; it ends with ".".
+    for (const [index, quote] of model.rationale.brief.items.entries()) {
+      assert.match(measureRationale.slice(0, at[index]), /(^|[.)]\s+)$/, quote);
+      assert.ok(quote.endsWith("."), quote);
+    }
   });
 
   test(`${name}: the walkthrough button names the 6 exclusions`, () => {

@@ -2452,6 +2452,9 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .storyCaseLinked:hover, .storyCaseLinked:has(.storyCaseOpen:focus-visible) { background: #fff; }
 .storySourceFile { margin: 0; color: #8e8e93; font-size: 12px; overflow-wrap: anywhere; }
 .storyRationale { margin: 0; color: #1d1d1f; font-size: 15px; line-height: 1.55; }
+/* The rationale dialog: "In brief" (quoted sentences) above "Full text, as written by CMS". */
+.storyRationaleHeading { margin: 6px 0 0; color: #1d1d1f; font-size: 15px; font-weight: 650; line-height: 1.35; }
+.storyRationaleBrief { margin: 0; padding-left: 20px; list-style: disc outside; display: flex; flex-direction: column; gap: 6px; color: #1d1d1f; font-size: 15px; line-height: 1.55; }
 @media (max-width: 860px) {
   .storySteps { flex-direction: column; align-items: stretch; gap: 4px; }
   .storyStep, .storyStep:first-child { grid-template-columns: minmax(0, 1fr); column-gap: 0; }

@@ -65,6 +65,16 @@ export const MEASURE_WORDING = Object.freeze({
   CMS108FHIRVTEProphylaxis: Object.freeze({
     context: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
     contextSource: "From the measure's own rationale",
+    // The rationale dialog: "In brief", sentences quoted exactly from Measure.rationale (shown only if every one
+    // is found there, word for word), then the full text, unchanged.
+    rationaleBrief: Object.freeze([
+      "The estimated annual incidence of deep-vein thrombosis (DVT) and pulmonary embolism (PE), known collectively as venous thromboembolism (VTE), ranges from 350,000 to 600,000 (Maynard, 2016).",
+      "VTE is a known complication of hospitalization, frequently extending the length of stay and increasing hospital mortality (Maynard, 2016).",
+      "The majority of fatal events occur as sudden or abrupt death, underscoring the importance of prevention as the most critical action step for reducing death from PE (Geerts et al., 2008).",
+      "Despite its proven effectiveness, VTE prophylaxis remains underused or inappropriately used in both medical and surgical patients (Kahn et al., 2018).",
+    ]),
+    rationaleBriefHeading: "In brief",
+    rationaleFullHeading: "Full text, as written by CMS",
     // The card: the KO's own name as its title, this grey line under it, then the card line. The KO's dialogs
     // carry the plain title, with the grey line below it ({name} is the KO's own name).
     cardSubtitle: "CMS108",
@@ -118,7 +128,7 @@ export const MEASURE_WORDING = Object.freeze({
   }),
 });
 export const GENERIC_WORDING = Object.freeze({
-  context: null, contextSource: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
+  context: null, contextSource: null, rationaleBrief: null, rationaleBriefHeading: null, rationaleFullHeading: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
   excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Under each patient, in grey: the test case's name and description, in its own words.", partLabels: null, missedByRun: null, runNote: null, titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
@@ -213,12 +223,17 @@ function measureFile(paths, read) {
   return null;
 }
 
-// The Measure's own rationale, and the line of the file it is written on.
-function rationale(file) {
+// The Measure's own rationale, and the line of the file it is written on. "In brief": the wording table's
+// sentences, only when every one is in the rationale word for word (and the headings are given); else null.
+function rationale(file, wording) {
   const text = file?.measure?.rationale;
   if (typeof text !== "string" || !text.trim()) return null;
   const index = file.text.split(/\r?\n/).findIndex((line) => /^\s*"rationale"\s*:/.test(line));
-  return { text, file: file.path, line: index >= 0 ? index + 1 : null };
+  const quotes = wording?.rationaleBrief;
+  const brief = Array.isArray(quotes) && quotes.length && wording.rationaleBriefHeading && wording.rationaleFullHeading
+    && quotes.every((quote) => typeof quote === "string" && quote && text.includes(quote))
+    ? { heading: wording.rationaleBriefHeading, items: [...quotes], fullHeading: wording.rationaleFullHeading } : null;
+  return { text, file: file.path, line: index >= 0 ? index + 1 : null, brief };
 }
 
 function ruleFiles(measure, paths, read) {
@@ -344,7 +359,7 @@ export function buildStoryModel(paths, read) {
     runLine: runLine(paths, read),
     exclusionKinds: exclusionKinds(paths, read),
     run: recordedRun(paths, read),
-    rationale: rationale(file),
+    rationale: rationale(file, wording),
     wording,
   };
 }

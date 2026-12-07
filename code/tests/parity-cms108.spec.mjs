@@ -1031,6 +1031,18 @@ for (const [edition, url] of [
     await story.getByRole("button", { name: "From the measure's own rationale", exact: true }).click();
     const why = page.getByRole("dialog", { name: "From the measure's own rationale", exact: true });
     await expect(why.getByText("src/measure/CMS108FHIRVTEProphylaxis.json, line 2064", { exact: true })).toBeVisible();
+    // "In brief" above: 4 sentences quoted from the rationale; "Full text, as written by CMS" below, the 4 paragraphs unchanged.
+    const rationaleBody = why.locator(".storyListBody, .story-list-body");
+    expect(await rationaleBody.evaluate((element) => [...element.children].map((child) => child.tagName))).toEqual(["P", "H3", "UL", "H3", "P", "P", "P", "P"]);
+    await expect(rationaleBody.locator(":is(.storyRationaleHeading, .story-rationale-heading)")).toHaveText(["In brief", "Full text, as written by CMS"]);
+    const brief = await rationaleBody.locator(":is(.storyRationaleBrief, .story-rationale-brief) > li").allTextContents();
+    expect(brief).toHaveLength(4);
+    expect(await rationaleBody.locator(":is(.storyRationaleBrief, .story-rationale-brief) > li").evaluateAll((items) => items.map((item) => getComputedStyle(item).listStyleType))).toEqual(["disc", "disc", "disc", "disc"]);
+    // Each bullet is word for word in the full text below it (which ko-story.integration.mjs checks is Measure.rationale).
+    const full = (await rationaleBody.locator(":is(.storyRationale, .story-rationale)").allTextContents()).join("\n\n");
+    for (const quote of brief) expect(full.includes(quote), quote).toBe(true);
+    expect(brief.map((quote) => quote.split(" ").slice(0, 4).join(" "))).toEqual(["The estimated annual incidence", "VTE is a known", "The majority of fatal", "Despite its proven effectiveness,"]);
+    expect(await rationaleBody.locator(":is(.storyRationaleHeading, .story-rationale-heading)").first().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize, css.fontWeight].join(" | "); })).toBe("rgb(29, 29, 31) | 15px | 650");
     await expect(why.locator(".storyRationale, .story-rationale")).toHaveCount(4);
     await expect(why.locator(".storyRationale, .story-rationale").first()).toHaveText(/^The estimated annual incidence of deep-vein thrombosis \(DVT\) and pulmonary embolism \(PE\)/);
     await page.keyboard.press("Escape");

@@ -166,6 +166,11 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
       <header><div><span>{L.rationaleKicker}</span><h2 id="ko-story-rationale-title">{text.context?.link}</h2></div><button type="button" onClick={() => setOverlay(null)} aria-label={L.closeRationale}>×</button></header>
       <div className="storyListBody">
         <p className="storySourceFile">{why.line ? `${why.file}, line ${why.line}` : why.file}</p>
+        {why.brief && <>
+          <h3 className="storyRationaleHeading">{why.brief.heading}</h3>
+          <ul className="storyRationaleBrief">{why.brief.items.map((quote: string) => <li key={quote}>{quote}</li>)}</ul>
+          <h3 className="storyRationaleHeading">{why.brief.fullHeading}</h3>
+        </>}
         {why.text.split(/\n\s*\n/).map((paragraph: string, index: number) => paragraph.trim() && <p key={index} className="storyRationale">{paragraph.trim()}</p>)}
       </div>
     </section></div>}
