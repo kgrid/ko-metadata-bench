@@ -6,6 +6,7 @@ import test from "node:test";
 import { inflateSync } from "fflate";
 import { installEmbeddedText } from "../app/embedded-text.js";
 import * as X from "../app/fhir-case-explorer.js";
+import * as Story from "../app/ko-story.js";
 
 // CMS108-data checks for the FHIR test-data explorer (run by npm run test:regression, not inside the workshop fixture).
 
@@ -170,26 +171,34 @@ test("all 140 expected outcomes, per stay, match each MeasureReport file's own c
   assert.deepEqual(editions.standalone, editions.server);
 });
 
-// [case number, headline, [label, text] facts]. Each fact restates fields of the case's own resources.
+// [case number, headline, [label, text, grey tail] facts]. Each fact restates fields of the case's own resources;
+// a coded fact leads with the names of the included code lists that hold its codes.
 const TOPS = [
   [114, "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.", [
-    ["Age at admission", "51 at admission on 2026-11-01 (born 1975-01-02)"],
-    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days"],
-    ["Test", "34714-6 (LOINC) · in code list: INR; result: 3 {INR}, 2026-11-01"],
+    ["Age at admission", "51 at admission on 2026-11-01 (born 1975-01-02)", null],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", null],
+    ["Test", "INR, result 3, on 2026-11-01", "34714-6 (LOINC)"],
   ]],
   [97, "Test patient #97: 2 hospital stays. CMS's answer key says 1 passed and 1 was set aside.", [
-    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)"],
-    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days"],
-    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days"],
-    ["Procedure done", "133918004 (SNOMED CT) · in code list: Comfort Measures, 2026-04-01"],
-    ["Medicine given", "warfarin sodium 1 MG Oral Tablet, 2026-11-01"],
+    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)", null],
+    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days", null],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", null],
+    ["Procedure done", "Comfort Measures, on 2026-04-01", "133918004 (SNOMED CT)"],
+    ["Medicine given", "Warfarin, on 2026-11-01", "warfarin sodium 1 MG Oral Tablet · 855288 (RxNorm)"],
+  ]],
+  [52, "Test patient #52: 1 hospital stay. CMS's answer key says it passed.", [
+    ["Age at admission", "51 at admission on 2026-11-01 (born 1975-01-02)", null],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", null],
+    ["Diagnosis", "Atrial Fibrillation or Flutter, on 2026-10-09", "I48.0 (ICD-10-CM), 5370000 (SNOMED CT) · 427.31 (http://hl7.org/fhir/sid/icd-9-cm) not in the included code lists"],
+    ["Procedure done", "General or Neuraxial Anesthesia, on 2026-11-02", "3E030FZ (ICD-10-PCS)"],
+    ["Medicine given", "Oral Factor Xa Inhibitor for VTE Prophylaxis or VTE Treatment, on 2026-11-03", "{74 (apixaban 5 MG Oral Tablet) } Pack · 1992427 (RxNorm)"],
   ]],
   [20, "Test patient #20: 1 hospital stay. CMS's answer key says it was set aside.", [
-    ["Age at admission", "46 at admission on 2026-07-04 and 2026-07-05 (born 1979-09-02)"],
-    ["Hospital stay in the records", "2026-07-04 to 2026-07-04, 0 calendar days"],
-    ["Hospital stay in the records", "2026-07-05 to 2026-07-07, 2 calendar days"],
-    ["Other visit", "emergency, 2026-07-05"],
-    ["Diagnosis", "Failed attempted abortion complicated by embolism (disorder)"],
+    ["Age at admission", "46 at admission on 2026-07-04 and 2026-07-05 (born 1979-09-02)", null],
+    ["Hospital stay in the records", "2026-07-04 to 2026-07-04, 0 calendar days", null],
+    ["Hospital stay in the records", "2026-07-05 to 2026-07-07, 2 calendar days", null],
+    ["Other visit", "emergency, 2026-07-05", null],
+    ["Diagnosis", "Obstetrical or Pregnancy Related Conditions; Obstetrics VTE", "Failed attempted abortion complicated by embolism (disorder) · 13943000 (SNOMED CT)"],
   ]],
   [7, "Test patient #7: no hospital stay that this measure counts, per CMS's answer key.", null],
 ];
@@ -201,7 +210,7 @@ test("a case opens on one sentence from the answer key and the facts its records
     for (const [number, headline, facts] of TOPS) {
       const item = list.find((entry) => entry.number === number);
       assert.equal(X.caseHeadline(item), headline, `${name} #${number}`);
-      if (facts) assert.deepEqual(X.caseFacts(X.loadCase(ed.paths, ed.read, item.id), lists).map((fact) => [fact.label, fact.text]), facts, `${name} #${number}`);
+      if (facts) assert.deepEqual(X.caseFacts(X.loadCase(ed.paths, ed.read, item.id), lists).map((fact) => [fact.label, fact.text, fact.tail]), facts, `${name} #${number}`);
     }
     for (const item of list) {
       assert.ok(X.caseHeadline(item), `${name} #${item.number} has a headline`);
@@ -210,7 +219,7 @@ test("a case opens on one sentence from the answer key and the facts its records
       for (const fact of X.caseFacts(loaded, lists)) {
         assert.ok(fact.sources.length && fact.sources.every((key) => keys.has(key)), `${name} #${item.number}: ${fact.label} names its records`);
         // The code lists' own titles may say "Prophylaxis"; the Bench's words never do.
-        const ownWords = [...new Set([...lists.values()].flat())].reduce((text, title) => text.split(`${X.CODE_LIST_WORDS.inCodeList} ${title}`).join(""), `${fact.label} ${fact.text}`);
+        const ownWords = [...new Set([...lists.values()].flat())].sort((a, b) => b.length - a.length).reduce((text, title) => text.split(title).join(""), `${fact.label} ${fact.text}`);
         assert.doesNotMatch(ownWords, /prevention|prophylaxis/i, `${name} #${item.number}: the Bench does not class anything as prevention`);
       }
     }
@@ -227,21 +236,24 @@ test("a code without a name in the file is named only from the included code lis
   for (const found of lists.values()) for (const title of found) assert.ok(titles.has(title), title);
 });
 
-test("prefix legend: every CMS108 prefix agrees with its counts; quotes are the KO's own lines 20 and 26", () => {
+test("every CMS108 title prefix agrees with its case's expected counts (the data check behind the grouped list)", () => {
   for (const [name, list] of Object.entries(editions)) {
-    const ed = name === "server" ? cms108 : standalone108;
-    const legend = X.prefixLegend(list, ed.read(X.PREFIX_NOTEBOOK));
-    assert.ok(legend, `${name}: legend shown`);
-    assert.deepEqual(legend.rows.map((row) => [row.prefix, row.label, row.cases]), [
-      ["IPPass", "Initial Population", 3], ["IPFail", "Initial Population", 7],
-      ["DENEXPass", "Denominator Exclusions", 26], ["DENXPass", "Denominator Exclusions", 1], ["DENEXFail", "Denominator Exclusions", 12],
-      ["NUMERPass", "Numerator", 76], ["NUMERFail", "Numerator", 15],
-    ], name);
-    assert.equal(legend.rows.reduce((sum, row) => sum + row.cases, 0), 140);
-    const lines = ed.read(X.PREFIX_NOTEBOOK).split("\n");
-    assert.deepEqual(legend.quotes.map((quote) => quote.cite), [`${X.PREFIX_NOTEBOOK}:20`, `${X.PREFIX_NOTEBOOK}:26`]);
-    for (const quote of legend.quotes) assert.ok(lines[Number(quote.cite.split(":").at(-1)) - 1].includes(quote.text), `${quote.cite} holds the quoted text`);
+    assert.deepEqual(X.prefixDisagreements(list), [], name);
     assert.equal(list.find((item) => item.number === 128).title.split(" ")[0], "DENXPass", "CMS's own spelling is kept");
+  }
+});
+
+test("the case list groups the 140 cases as the Story lists do; the groups add up to 140", () => {
+  for (const [name, list] of Object.entries(editions)) {
+    const groups = Story.groupByTestName(list, (item) => item.title);
+    assert.deepEqual(groups.map((group) => [group.key, group.items.length]), [["IPPass", 3], ["IPFail", 7], ["DENEXPass", 27], ["DENEXFail", 12], ["NUMERPass", 76], ["NUMERFail", 15]], name);
+    assert.equal(groups.reduce((sum, group) => sum + group.items.length, 0), list.length);
+    assert.equal(list.length, 140);
+    assert.ok(groups.find((group) => group.key === "DENEXPass").items.some((item) => item.number === 128), "#128 (DENXPass) is in DENEXPass");
+    // Searching "INR" keeps the groups' order and shows how many of each group match.
+    const shown = X.filterCases(list, "INR");
+    const headings = Story.shownGroups(groups, shown, true).map((group) => group.heading);
+    assert.equal(headings.reduce((sum, heading) => sum + Number(heading.match(/: (\d+) of \d+$/)[1]), 0), shown.length);
   }
 });
 
@@ -287,6 +299,44 @@ const WHY = {
     known: ["The principal procedure code, ICD-10-PCS 0F150D3, is in the full General Surgery value set but absent from the cut-off copy (first 1,000 of 3,608 codes), so the stay is not excluded.", "src/cli/known-limitations.json:18"] },
   145: { stays: [["Stay 2026-11-01 to 2026-11-26", "Encounter/51ddeb00-e6f2-4395-910a-c4572f340c85", "Result: passed.", ["Passed, because:", "The patient refused medicine or a leg device, dated between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission. main:404-406"]]], answerKey: "CMS's answer key agrees.", known: null },
 };
+
+test("\"none of the 6 reasons\" and \"none of the 5 ways to pass\" open the KO's plain lines, each with its CQL lines", () => {
+  const REASONS = [
+    ["The stay lasted less than 2 calendar days.", "main:83-85"],
+    ["The patient spent at least 1 day in an intensive care unit, starting on the day of admission or the day after.", "main:87-94"],
+    ["The stay's principal diagnosis is a mental health diagnosis, a bleeding stroke or a stroke caused by a blocked artery.", "main:96-100"],
+    ["The stay's principal procedure is one of seven kinds of surgery: general, gynecological, hip fracture, hip replacement, intracranial, knee replacement or urological.", "main:102-110"],
+    ["Comfort care was ordered or given between the start of the hospitalization and the day after admission.", "main:131-134"],
+    ["General, spinal or epidural anesthesia ended the day after admission, and comfort care was ordered or given on the day it ended or the day after.", "main:121-129"],
+  ];
+  const WAYS = [
+    ["A blood-thinning medicine or a leg device (such as compression) was given between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission.", "main:170-185"],
+    ["An oral factor Xa blood thinner (apixaban or edoxaban) was given on the admission day or the day after, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission, and the patient has atrial fibrillation or flutter, a past clot, or a hip or knee replacement.", "main:138-142"],
+    ["Low clot risk or an INR above 3.0 was recorded, or IV unfractionated heparin, a direct thrombin inhibitor or a IIb/IIIa inhibitor was given, between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission.", "main:236-238"],
+    ["A medical reason was recorded for giving neither medicine nor a leg device, with both dated between the start of the hospitalization and the day after admission, or both on the day of or day after general, spinal or epidural anesthesia that ended the day after admission.", "main:284-290"],
+    ["The patient refused medicine or a leg device, dated between the start of the hospitalization and the day after admission, or on the day of or day after general, spinal or epidural anesthesia that ended the day after admission.", "main:404-406"],
+  ];
+  for (const [name, ed] of Object.entries({ server: cms108, standalone: standalone108 })) {
+    const index = X.whyIndex(ed.paths, ed.read);
+    const item = editions[name].find((entry) => entry.number === 114);
+    const lines = X.caseWhy(index, item, X.loadCase(ed.paths, ed.read, item.id)).stays[0].lines;
+    assert.deepEqual(lines.map((line) => [line.text, line.all.label]), [["Set aside? No: none of the 6 reasons applied.", "6 reasons"], ["Passed? No: none of the 5 ways to pass applied.", "5 ways to pass"]], name);
+    assert.deepEqual(lines[0].all.items.map((part) => [part.text, part.cite]), REASONS, name);
+    assert.deepEqual(lines[1].all.items.map((part) => [part.text, part.cite]), WAYS, name);
+    // The same lines the KO's library-roles.json gives (walkthrough.exclusions and numeratorPaths.paths).
+    const rolesFiles = ed.paths.filter((path) => /(^|\/)library-roles\.json$/.test(path));
+    assert.equal(rolesFiles.length, 1, name);
+    const roles = JSON.parse(ed.read(rolesFiles[0]));
+    assert.deepEqual(new Set(REASONS.map(([text]) => text)), new Set(roles.walkthrough.exclusions.map((part) => part.plain)), name);
+    assert.deepEqual(new Set(WAYS.map(([text]) => text)), new Set(roles.numeratorPaths.paths.map((part) => part.plain)), name);
+    // Every stay with neither result gets the same two lists.
+    for (const entry of editions[name]) for (const stay of X.caseWhy(index, entry, X.loadCase(ed.paths, ed.read, entry.id))?.stays ?? []) for (const line of stay.lines) {
+      if (!line.all) continue;
+      assert.equal(line.text, `${line.all.before}${line.all.label}${line.all.after}`);
+      assert.deepEqual(line.all.items.map((part) => [part.text, part.cite]), line.all.label === "6 reasons" ? REASONS : WAYS, `${name} #${entry.number}`);
+    }
+  }
+});
 
 test("why it landed here, per stay, in both editions; only the declared known miss differs from CMS's answer key", () => {
   for (const [name, ed] of Object.entries({ server: cms108, standalone: standalone108 })) {

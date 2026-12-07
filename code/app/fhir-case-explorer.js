@@ -22,24 +22,16 @@ export const FHIR_DATA_LABELS = Object.freeze({
   unresolved: "not in this case's files",
   rawJson: "Raw JSON (as in the file)",
   outcome: "Expected outcome, per hospital stay (from the counts above)",
-  legendTitle: "What the title prefixes mean",
-  legendIntro: "A prefix names the population a case tests. \u201cPass\u201d means the case expects its stay to be counted in that population; \u201cFail\u201d means it expects it not to be. \u201cPass\u201d does not mean the care standard was met.",
-  legendCheck: "Checked against every case's expected counts: each prefix agrees.",
-  legendPrefix: "Prefix",
-  legendPopulation: "Population it names",
-  legendCases: "Cases",
-  legendQuotes: "From the knowledge object",
   recordsLine: "These are the records the rules read for this patient.",
   factsTitle: "What the records say",
   whyTitle: "Why it landed here",
   showRecords: "Show the records",
   showCounts: "Show the answer-key counts",
-  descriptionLine: "CMS test description (as written):",
+  descriptionLine: "CMS's description:",
 });
 
 // How a code without a name in the file is named in the case facts.
 export const CODE_LIST_WORDS = Object.freeze({
-  inCodeList: "in code list:",
   notInCodeLists: "not in the included code lists",
 });
 
@@ -211,8 +203,11 @@ export const WHY_WORDS = Object.freeze({
   result: "Result:",
   setAsideBecause: "Set aside, because:",
   passedBecause: "Passed, because:",
-  notSetAside: "Set aside? No: none of the {n} reasons applied.",
-  notPassed: "Passed? No: none of the {n} ways to pass applied.",
+  notSetAside: "Set aside? No: none of the {all} applied.",
+  notPassed: "Passed? No: none of the {all} applied.",
+  // The words that open the full list, in the sentences above.
+  allReasons: "{n} reasons",
+  allWays: "{n} ways to pass",
   agrees: "CMS's answer key agrees.",
   differs: "This run differs from CMS's answer key, which says {said}.",
   knownDifference: "Known difference, declared by this knowledge object:",
@@ -259,6 +254,14 @@ export function whyIndex(paths, read) {
 
 const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
 
+// "None of the 6 reasons applied": the sentence, split around the words that open the full list (the run's own
+// parts, each with the KO's plain line and its CQL lines). The count and the list come from the same parts.
+function whyNone(sentence, words, items) {
+  const all = words.replace("{n}", String(items.length));
+  const [before, after] = sentence.split("{all}");
+  return { text: `${before}${all}${after}`, reasons: [], all: { before, label: all, after, items } };
+}
+
 // The section for one case, or null when the KO has no recorded per-stay run for it.
 export function caseWhy(index, item, loaded) {
   if (!index || !item?.outcome) return null;
@@ -277,9 +280,10 @@ export function caseWhy(index, item, loaded) {
     tally[setAside ? "leftOut" : passed ? "met" : "notMet"] += 1;
     const resource = loaded?.resources?.find((entry) => `${entry.type}/${entry.id}` === stay.stay)?.resource;
     const start = dayOf(resource?.period?.start), end = dayOf(resource?.period?.end);
+    /** @type {{ text: string, reasons: { text: string, cite: string | null }[], all?: { before: string, label: string, after: string, items: { text: string, cite: string | null }[] } }[]} */
     const lines = setAside ? [{ text: WHY_WORDS.setAsideBecause, reasons: stay.setAsideBy.map(index.label) }]
       : passed ? [{ text: WHY_WORDS.passedBecause, reasons: stay.passedBy.map(index.label) }]
-      : [{ text: WHY_WORDS.notSetAside.replace("{n}", index.setAsideParts.length), reasons: [] }, { text: WHY_WORDS.notPassed.replace("{n}", index.passedParts.length), reasons: [] }];
+      : [whyNone(WHY_WORDS.notSetAside, WHY_WORDS.allReasons, index.setAsideParts.map(index.label)), whyNone(WHY_WORDS.notPassed, WHY_WORDS.allWays, index.passedParts.map(index.label))];
     blocks.push({ stay: stay.stay, heading: [WHY_WORDS.stay, start && end ? `${start} to ${end}` : start].filter(Boolean).join(" "), result: `${WHY_WORDS.result} ${result}.`, lines });
   }
   const agrees = tally.stays === item.outcome.stays && tally.met === item.outcome.met && tally.leftOut === item.outcome.leftOut;
@@ -297,7 +301,6 @@ export function caseWhy(index, item, loaded) {
 // CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.
 // "DENXPass" is kept because one CMS108 case is titled that way.
 const PREFIX_POPULATIONS = [["DENEX", "denominator-exclusion"], ["DENX", "denominator-exclusion"], ["NUMER", "numerator"], ["DEN", "denominator"], ["IP", "initial-population"]];
-export const PREFIX_NOTEBOOK = "auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md";
 /** @param {string} title */
 export function titlePrefix(title) {
   const match = /^(DENEX|DENX|NUMER|DEN|IP)(Pass|Fail)(?![A-Za-z])/.exec(String(title ?? ""));
@@ -306,29 +309,17 @@ export function titlePrefix(title) {
   return { prefix: match[1] + match[2], code, pass: match[2] === "Pass" };
 }
 
-// The prefix legend, or null. It is shown only when every case has a known prefix that agrees
-// with its own expected counts (Pass: that population counts 1 or more; Fail: it counts 0), and
-// the knowledge object's own explanation can be quoted from its file, line by line.
-/** @param {CaseListItem[]} cases @param {string | undefined} notebookText */
-export function prefixLegend(cases, notebookText) {
-  if (!cases.length || typeof notebookText !== "string") return null;
-  const lines = notebookText.split("\n");
-  const quote = (test, pick) => { const index = lines.findIndex(test); return index < 0 ? null : { text: pick(lines[index]), cite: `${PREFIX_NOTEBOOK}:${index + 1}` }; };
-  const series = quote((line) => line.includes("which says which population a case is about"), (line) => line.slice(line.indexOf("CMS's files only give the series")).trim());
-  const inOut = quote((line) => line.startsWith("\"In\" means the case expects the stay to be counted in that population"), (line) => line.trim());
-  if (!series || !series.text.startsWith("CMS's files") || !inOut) return null;
-  /** @type {Map<string, { prefix: string, code: string, label: string, pass: boolean, cases: number }>} */
-  const rows = new Map();
-  for (const item of cases) {
+// Cases whose title prefix does not agree with their own expected counts (Pass: that population counts 1 or
+// more; Fail: it counts 0), or that have no known prefix. Empty when every title says what its case tests.
+/** @param {CaseListItem[]} cases @returns {{ id: string, title: string, why: string }[]} */
+export function prefixDisagreements(cases) {
+  return cases.flatMap((item) => {
     const prefix = titlePrefix(item.title);
-    const count = item.populations.find((population) => population.code === prefix?.code)?.count;
-    if (!prefix || !Number.isInteger(count) || (prefix.pass ? count < 1 : count !== 0)) return null;
-    const row = rows.get(prefix.prefix) ?? { prefix: prefix.prefix, code: prefix.code, label: POPULATION_LABELS.find(([code]) => code === prefix.code)[1], pass: prefix.pass, cases: 0 };
-    row.cases += 1;
-    rows.set(prefix.prefix, row);
-  }
-  const order = (row) => POPULATION_LABELS.findIndex(([code]) => code === row.code) * 2 + (row.pass ? 0 : 1);
-  return { rows: [...rows.values()].sort((a, b) => order(a) - order(b) || a.prefix.localeCompare(b.prefix)), quotes: [series, inOut] };
+    if (!prefix) return [{ id: item.id, title: item.title, why: "no known prefix" }];
+    const count = item.populations.find((population) => population.code === prefix.code)?.count;
+    if (!Number.isInteger(count)) return [{ id: item.id, title: item.title, why: `no ${prefix.code} count` }];
+    return (prefix.pass ? count >= 1 : count === 0) ? [] : [{ id: item.id, title: item.title, why: `${prefix.prefix} but ${prefix.code} counts ${count}` }];
+  });
 }
 
 /** @param {CaseListItem} item */
@@ -513,18 +504,36 @@ function parseJson(text) {
 }
 
 const datePart = (value) => typeof value === "string" ? value.slice(0, 10) : "";
-// A code's name: the file's own display; otherwise "code (system) · in code list: …" from the KO's lists.
-function codingName(coding, lists) {
-  if (typeof coding?.display === "string" && coding.display) return coding.display;
-  if (typeof coding?.code !== "string") return "";
-  const found = lists.get(`${coding.system ?? ""}|${coding.code}`);
-  const where = found?.length ? `${CODE_LIST_WORDS.inCodeList} ${found.join("; ")}` : CODE_LIST_WORDS.notInCodeLists;
-  return `${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""} · ${where}`;
+// A coded value, for a fact line: { lead, tail }. The lead names the included code lists that hold any of its
+// codes; otherwise the file's own display (or text); otherwise "not in the included code lists". The tail holds
+// the file's display (when a code list name led) and every code with its system; a code in none of the included
+// lists says so there.
+function conceptParts(concept, lists) {
+  const codings = (concept?.coding ?? []).filter((coding) => typeof coding?.code === "string");
+  const names = [], inLists = [], outside = [];
+  let display = "";
+  for (const coding of codings) {
+    const found = lists?.get(`${coding.system ?? ""}|${coding.code}`) ?? [];
+    for (const name of found) if (!names.includes(name)) names.push(name);
+    (found.length ? inLists : outside).push(`${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""}`);
+    if (!display && typeof coding.display === "string" && coding.display) display = coding.display;
+  }
+  if (!display && typeof concept?.text === "string") display = concept.text;
+  const lead = names.length ? names.join("; ") : display || (codings.length ? CODE_LIST_WORDS.notInCodeLists : "");
+  const tail = [
+    names.length && display ? display : "",
+    inLists.join(", "),
+    outside.length ? (lead === CODE_LIST_WORDS.notInCodeLists ? outside.join(", ") : `${outside.join(", ")} ${CODE_LIST_WORDS.notInCodeLists}`) : "",
+  ].filter(Boolean);
+  return { lead, tail };
 }
-const conceptName = (concept, lists) => (concept?.coding ?? []).map((coding) => codingName(coding, lists)).filter(Boolean).join("; ") || (typeof concept?.text === "string" ? concept.text : "");
 const firstConcept = (value) => Array.isArray(value) ? value[0] : value;
 const withDate = (text, date) => [text, datePart(date)].filter(Boolean).join(", ");
+// "INR, result 3, on 2026-11-01" (value and date only where the file has them).
+const factLine = (lead, date, value = "") => [lead, value && `result ${value}`, datePart(date) && `on ${datePart(date)}`].filter(Boolean).join(", ");
 const withReason = (text, reason) => reason ? `${text}; reason: ${reason}` : text;
+// A unit written only as a curly-brace annotation ("{INR}") is a label, not a unit: it is not shown.
+const unitText = (unit) => typeof unit === "string" && unit && !/^\{[^}]*\}$/.test(unit) ? ` ${unit}` : "";
 
 // Whole years between a birth date and a date, both as written (YYYY-MM-DD).
 export function ageOn(birthDate, date) {
@@ -535,10 +544,18 @@ export function ageOn(birthDate, date) {
 
 // The plain facts at the top of a case, one per line, each naming the resources it was read from.
 // A fact is listed only when its fields are in the files; nothing is classed as prevention here.
-/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, sources: string[] }[]} */
+/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, tail: string | null, sources: string[] }[]} */
 export function caseFacts(loaded, lists = new Map()) {
   const facts = [];
-  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, sources: entries.filter(Boolean).map(resourceKey) }); };
+  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, tail: null, sources: entries.filter(Boolean).map(resourceKey) }); };
+  // A fact read from codes: the line, and the codes in its tail.
+  const coded = (label, concept, date, entry, { value = "", reason = null, more = [] } = {}) => {
+    const main = conceptParts(concept, lists), because = reason ? conceptParts(reason, lists) : null;
+    const text = withReason(factLine(main.lead, date, value), because?.lead);
+    if (!text) return;
+    const tail = [...main.tail, ...(because?.tail ?? []), ...more].filter(Boolean).join(" · ");
+    facts.push({ label, text, tail: tail || null, sources: [entry].filter(Boolean).map(resourceKey) });
+  };
   const of = (type) => loaded.resources.filter((entry) => entry.type === type);
   const patient = of("Patient")[0];
   const birthDate = typeof patient?.resource.birthDate === "string" ? patient.resource.birthDate : "";
@@ -564,40 +581,44 @@ export function caseFacts(loaded, lists = new Map()) {
   for (const claim of of("Claim")) for (const diagnosis of claim.resource.diagnosis ?? []) {
     if (!(diagnosis?.type ?? []).some((type) => (type?.coding ?? []).some((coding) => coding?.code === "principal"))) continue;
     if (typeof diagnosis.diagnosisReference?.reference === "string") main.add(diagnosis.diagnosisReference.reference);
-    else if (diagnosis.diagnosisCodeableConcept) add("Main diagnosis", conceptName(diagnosis.diagnosisCodeableConcept, lists), claim);
+    else if (diagnosis.diagnosisCodeableConcept) coded("Main diagnosis", diagnosis.diagnosisCodeableConcept, null, claim);
   }
   for (const condition of of("Condition")) {
     const r = condition.resource;
-    add(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", withDate(conceptName(r.code, lists), r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate), condition);
+    coded(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", r.code, r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate, condition);
   }
   for (const procedure of of("Procedure")) {
     const r = procedure.resource;
     const label = r.status === "completed" ? "Procedure done" : r.status === "not-done" ? "Procedure not done" : `Procedure (${r.status ?? "no status"})`;
-    add(label, withReason(withDate(conceptName(r.code, lists), r.performedDateTime ?? r.performedPeriod?.start), conceptName(firstConcept(r.statusReason), lists)), procedure);
+    coded(label, r.code, r.performedDateTime ?? r.performedPeriod?.start, procedure, { reason: firstConcept(r.statusReason) });
   }
   for (const given of of("MedicationAdministration")) {
     const r = given.resource;
     const label = r.status === "completed" ? "Medicine given" : r.status === "not-done" ? "Medicine not given" : `Medicine (${r.status ?? "no status"})`;
-    add(label, withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.effectiveDateTime ?? r.effectivePeriod?.start), conceptName(firstConcept(r.statusReason), lists)), given);
+    coded(label, r.medicationCodeableConcept, r.effectiveDateTime ?? r.effectivePeriod?.start, given, { reason: firstConcept(r.statusReason) });
   }
-  const doNotPerformReason = (r) => conceptName(firstConcept(r.reasonCode), lists) || conceptName((r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept, lists);
+  const doNotPerformReason = (r) => firstConcept(r.reasonCode) ?? (r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept ?? null;
   for (const order of of("MedicationRequest")) {
     const r = order.resource;
-    add(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.authoredOn), doNotPerformReason(r)), order);
+    coded(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", r.medicationCodeableConcept, r.authoredOn, order, { reason: doNotPerformReason(r) });
   }
   for (const order of of("ServiceRequest")) {
     const r = order.resource;
-    add(r.doNotPerform ? "Ordered not to be done" : "Ordered", withReason(withDate(conceptName(r.code, lists), r.authoredOn), doNotPerformReason(r)), order);
+    coded(r.doNotPerform ? "Ordered not to be done" : "Ordered", r.code, r.authoredOn, order, { reason: doNotPerformReason(r) });
   }
   for (const task of of("Task")) {
     const r = task.resource;
     const focus = typeof r.focus?.reference === "string" ? findResource(loaded, r.focus.reference) : null;
-    add(r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), conceptName(r.statusReason, lists)), task, focus);
+    // A task has no code of its own: its line names the request it is about; a coded reason keeps its codes in the tail.
+    const because = r.statusReason ? conceptParts(r.statusReason, lists) : null;
+    const text = withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), because?.lead);
+    if (text) facts.push({ label: r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, text, tail: because?.tail.join(" · ") || null, sources: [task, focus].filter(Boolean).map(resourceKey) });
   }
   for (const test of of("Observation")) {
     const r = test.resource;
-    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${r.valueQuantity.unit ? ` ${r.valueQuantity.unit}` : ""}` : conceptName(r.valueCodeableConcept, lists);
-    add("Test", withDate([conceptName(r.code, lists), value && `result: ${value}`].filter(Boolean).join("; "), r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued), test);
+    const coded_ = r.valueCodeableConcept ? conceptParts(r.valueCodeableConcept, lists) : null;
+    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${unitText(r.valueQuantity.unit)}` : coded_?.lead ?? "";
+    coded("Test", r.code, r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued, test, { value, more: coded_?.tail ?? [] });
   }
   return facts;
 }

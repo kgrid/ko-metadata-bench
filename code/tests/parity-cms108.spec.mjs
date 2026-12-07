@@ -100,6 +100,15 @@ for (const [edition, url] of [
     await expect(dialog).toHaveAccessibleName("Blood-clot prevention in hospital");
     await expect(dialog).toHaveAccessibleDescription("CMS108 · VTE Prophylaxis DQM KO");
   };
+  // FHIR DATA's case list: the selected case is highlighted and inside the list's visible area.
+  const expectSelectedInView = async (dialog, text) => {
+    const nav = dialog.getByRole("navigation", { name: "Test cases" });
+    const selected = nav.locator("[aria-current=true]");
+    await expect(selected).toHaveText(text);
+    await expect(selected).toHaveClass(/\bactive\b/);
+    expect(await selected.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgb(29, 29, 31)");
+    await expect.poll(() => nav.evaluate((list) => { const box = list.getBoundingClientRect(), item = list.querySelector("[aria-current=true]").getBoundingClientRect(); return item.top >= box.top - 0.5 && item.bottom <= box.bottom + 0.5; }), { message: `${text} is in view in the list` }).toBe(true);
+  };
   const openMore = async (page) => {
     const more = page.getByRole("button", { name: "More details for VTE Prophylaxis DQM KO", exact: true });
     if (await more.getAttribute("aria-expanded") !== "true") await more.click();
@@ -237,12 +246,24 @@ for (const [edition, url] of [
     const dialog = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(dialog).toBeVisible();
     await expectTitled(dialog);
-    const caseButtons = dialog.getByRole("navigation", { name: "Test cases" }).getByRole("button");
+    const nav = dialog.getByRole("navigation", { name: "Test cases" });
+    const caseButtons = nav.getByRole("button");
     await expect(caseButtons).toHaveCount(140);
     await expect(dialog.getByText("140 of 140 test cases", { exact: true })).toBeVisible();
+    // Grouped as the Story lists are, under one legend line; the groups add up to 140. The old prefix legend is gone.
+    await expect(dialog.locator(":is(.fhirCaseLegend, .fhir-case-legend)")).toHaveText("Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
+    const GROUPS = [["Testing who's in the measure (IPPass)", 3], ["Testing who's in the measure (IPFail)", 7], ["Testing the set-aside rules (DENEXPass)", 27], ["Testing the set-aside rules (DENEXFail)", 12], ["Testing the ways to pass (NUMERPass)", 76], ["Testing the ways to pass (NUMERFail)", 15]];
+    await expect(nav.locator("h4")).toHaveText(GROUPS.map(([name, count]) => `${name}: ${count}`));
+    expect(GROUPS.reduce((sum, [, count]) => sum + count, 0)).toBe(140);
+    for (const [name, count] of GROUPS) await expect(nav.getByRole("region", { name: `${name}: ${count}`, exact: true }).getByRole("button")).toHaveCount(count);
+    await expect(dialog.locator(":is(details.fhirPrefixLegend, details.fhir-prefix-legend)")).toHaveCount(0);
+    await expect(dialog.getByText("What the title prefixes mean")).toHaveCount(0);
+    await expectSelectedInView(dialog, /^\d+ · /);
     await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("b0932ba4");
     await expect(caseButtons).toHaveCount(1);
     await expect(dialog.getByText("1 of 140 test cases", { exact: true })).toBeVisible();
+    // While searching, a heading says how many of its group match; empty groups are hidden.
+    await expect(nav.locator("h4")).toHaveText(["Testing the set-aside rules (DENEXPass): 1 of 27"]);
     // One line per case: number, plain result, title as written.
     await expect(caseButtons.first()).toHaveText("128 · set aside · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc");
     await caseButtons.first().click();
@@ -267,15 +288,18 @@ for (const [edition, url] of [
     // The case opens on one sentence, CMS's description, and the facts its records hold; the rest is closed.
     const top = dialog.getByRole("region", { name: "This test patient" });
     await expect(top.locator("p")).toHaveText([
-      "CMS test description (as written): SCIP_ principal GenSurg with procedure datetime DuringEnc",
+      "CMS's description: SCIP_ principal GenSurg with procedure datetime DuringEnc",
       "These are the records the rules read for this patient.",
     ]);
     const facts = dialog.getByRole("region", { name: "What the records say" });
     await expect(facts.locator("li")).toHaveText([
       /^Age at admission: 25 at admission on 2026-09-02 \(born 2001-09-01\) Patient\/b0932ba4 Encounter\/b361588d$/,
       /^Hospital stay in the records: 2026-09-02 to 2026-12-31, 120 calendar days Encounter\/b361588d$/,
-      /^Procedure done: Bypass Right Hepatic Duct to Duodenum with Intraluminal Device, Open Approach, 2026-09-02 Procedure\/31285a8f$/,
+      /^Procedure done: Bypass Right Hepatic Duct to Duodenum with Intraluminal Device, Open Approach, on 2026-09-02 · 0F150D3 \(ICD-10-PCS\) not in the included code lists Procedure\/31285a8f$/,
     ]);
+    // The codes sit in a small grey tail after the plain line.
+    await expect(facts.locator(":is(.fhirFactTail, .fhir-fact-tail)")).toHaveText(["· 0F150D3 (ICD-10-PCS) not in the included code lists"]);
+    expect(await facts.locator(":is(.fhirFactTail, .fhir-fact-tail)").evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize, /monospace|Menlo/.test(css.fontFamily)]; })).toEqual(["rgb(142, 142, 147)", "11px", true]);
     // Why it landed here: open, per stay, from the KO's recorded run; #128 is the declared known miss.
     const whyBox = dialog.locator("details.fhirWhy, details.fhir-why");
     const why = dialog.getByRole("region", { name: "Why it landed here" });
@@ -288,6 +312,37 @@ for (const [edition, url] of [
       "Set aside? No: none of the 6 reasons applied.",
       "Passed? No: none of the 5 ways to pass applied.",
     ]);
+    // "6 reasons" and "5 ways to pass" are small toggles inside their sentences, closed at first; each sentence stays on one line.
+    const stay128 = why.getByRole("group", { name: "Stay 2026-09-02 to 2026-12-31" });
+    const reasons = stay128.getByRole("button", { name: "6 reasons", exact: true }), ways = stay128.getByRole("button", { name: "5 ways to pass", exact: true });
+    for (const toggle of [reasons, ways]) {
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(page.locator(`#${await toggle.getAttribute("aria-controls")}`)).toBeHidden();
+      // One line: the sentence is no taller than the button inside it (one line high).
+      const [sentenceHeight, buttonHeight] = await toggle.evaluate((button) => [button.closest("p").getBoundingClientRect().height, button.getBoundingClientRect().height]);
+      expect(sentenceHeight, "the sentence stays on one line").toBeLessThan(1.5 * buttonHeight);
+    }
+    expect(await reasons.evaluate((button) => getComputedStyle(button, "::after").content)).toMatch(/▶/);
+    const reasonList = page.locator(`#${await reasons.getAttribute("aria-controls")}`), wayList = page.locator(`#${await ways.getAttribute("aria-controls")}`);
+    // By mouse: the KO's 6 plain lines, each with its CQL lines in the grey cite style, under the sentence.
+    await reasons.click();
+    await expect(reasons).toHaveAttribute("aria-expanded", "true");
+    expect(await reasons.evaluate((button) => getComputedStyle(button, "::after").content)).toMatch(/▼/);
+    await expect(reasonList.locator("li")).toHaveCount(6);
+    await expect(reasonList.locator("li").first()).toHaveText("The stay lasted less than 2 calendar days. main:83-85");
+    await expect(reasonList.locator("cite")).toHaveText(["main:83-85", "main:87-94", "main:96-100", "main:102-110", "main:131-134", "main:121-129"]);
+    expect(await reasonList.locator("cite").first().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize]; })).toEqual(["rgb(142, 142, 147)", "11px"]);
+    expect(await reasonList.evaluate((list) => list.previousElementSibling.contains(document.querySelector(`[aria-controls="${list.id}"]`)))).toBe(true);
+    // By keyboard: the 5 ways to pass.
+    await ways.focus();
+    await page.keyboard.press("Enter");
+    await expect(ways).toHaveAttribute("aria-expanded", "true");
+    await expect(wayList.locator("cite")).toHaveText(["main:170-185", "main:138-142", "main:236-238", "main:284-290", "main:404-406"]);
+    await page.keyboard.press("Space");
+    await expect(ways).toHaveAttribute("aria-expanded", "false");
+    await expect(wayList).toBeHidden();
+    await reasons.click();
+    await expect(reasonList).toBeHidden();
     await expect(why.locator(":is(.fhirWhyAnswerKey, .fhir-why-answer-key)")).toHaveText("This run differs from CMS's answer key, which says it was set aside.");
     await expect(why.locator(":is(.fhirWhyKnown, .fhir-why-known)")).toHaveText("Known difference, declared by this knowledge object: \u201cThe principal procedure code, ICD-10-PCS 0F150D3, is in the full General Surgery value set but absent from the cut-off copy (first 1,000 of 3,608 codes), so the stay is not excluded.\u201d src/cli/known-limitations.json:18");
     const countsBox = dialog.locator("details.fhirExpected, details.fhir-expected");
@@ -340,6 +395,11 @@ for (const [edition, url] of [
       await expect(why.locator(":is(.fhirWhyStay, .fhir-why-stay)")).toHaveCount(2);
       await expect(why.locator(":is(.fhirWhyAnswerKey, .fhir-why-answer-key)")).toHaveText("CMS's answer key agrees.");
     }
+    // #97's facts: each coded fact leads with its code list's name; the codes sit in the grey tail.
+    await expect(facts.locator("li").filter({ hasText: /^(Procedure done|Medicine given):/ })).toHaveText([
+      /^Procedure done: Comfort Measures, on 2026-04-01 · 133918004 \(SNOMED CT\) Procedure\//,
+      /^Medicine given: Warfarin, on 2026-11-01 · warfarin sodium 1 MG Oral Tablet · 855288 \(RxNorm\) MedicationAdministration\//,
+    ]);
     // #97, stay by stay: the named part that set one aside and the one that passed the other.
     await expect(why.getByRole("group", { name: "Stay 2026-04-01 to 2026-04-05" }).locator("p, li")).toHaveText([
       "Stay 2026-04-01 to 2026-04-05 Encounter/e8aa2b12", "Result: set aside.", "Set aside, because:",
@@ -361,21 +421,34 @@ for (const [edition, url] of [
     await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("INR30");
     await caseButtons.first().click();
     await expect(dialog.getByRole("heading", { level: 3, name: "Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.", exact: true })).toBeVisible();
-    await expect(facts.locator("li").last()).toHaveText(/^Test: 34714-6 \(LOINC\) · in code list: INR; result: 3 \{INR\}, 2026-11-01 Observation\/44df2e9f$/);
+    await expect(facts.locator("li").last()).toHaveText(/^Test: INR, result 3, on 2026-11-01 · 34714-6 \(LOINC\) Observation\/44df2e9f$/);
+    // #52: several codes; the one in no included list is marked so in the tail.
+    await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("");
+    await expectSelectedInView(dialog, "114 · did not pass · NUMERFail INR30");
+    await caseButtons.filter({ hasText: /^52 · / }).click();
+    await expect(facts.locator("li").filter({ hasText: /^Diagnosis:/ })).toHaveText(/^Diagnosis: Atrial Fibrillation or Flutter, on 2026-10-09 · I48\.0 \(ICD-10-CM\), 5370000 \(SNOMED CT\) · 427\.31 \(http:\/\/hl7\.org\/fhir\/sid\/icd-9-cm\) not in the included code lists Condition\//);
+    await expectSelectedInView(dialog, /^52 · /);
+    await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("INR30");
+    await caseButtons.first().click();
     await facts.getByRole("button", { name: /^Open Observation\/44df2e9f/ }).click();
     await expect(records).toHaveAttribute("open", "");
     await expect(dialog.getByRole("article", { name: /^Observation\/44df2e9f/ })).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Resource detail" })).toHaveAttribute("aria-selected", "true");
 
-    const legend = dialog.locator("details.fhirPrefixLegend, details.fhir-prefix-legend");
-    await expect(legend).toHaveCount(1);
-    await expect(legend).not.toHaveAttribute("open", "");
-    await legend.getByText("What the title prefixes mean", { exact: true }).click();
-    await expect(legend.getByText("A prefix names the population a case tests. \u201cPass\u201d means the case expects its stay to be counted in that population; \u201cFail\u201d means it expects it not to be. \u201cPass\u201d does not mean the care standard was met.", { exact: true })).toBeVisible();
-    await expect(legend.locator("tbody tr")).toHaveText([/^IPPassInitial Population3$/, /^IPFailInitial Population7$/, /^DENEXPassDenominator Exclusions26$/, /^DENXPassDenominator Exclusions1$/, /^DENEXFailDenominator Exclusions12$/, /^NUMERPassNumerator76$/, /^NUMERFailNumerator15$/]);
-    await expect(legend.locator("cite")).toHaveText(["auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md:20", "auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md:26"]);
-    await expect(legend.locator("blockquote").first()).toContainText("which says which population a case is about but not which part of it.");
-    await expect(legend.locator("blockquote").nth(1)).toContainText("\"In\" means the case expects the stay to be counted in that population");
+    // Narrow screens: no sideways scroll in the page or in anything shown in the dialog (the closed raw JSON is not shown).
+    // #114 on screen, the whole list shown, both of its lists open.
+    await dialog.getByRole("searchbox", { name: "Search test cases" }).fill("");
+    for (const name of ["6 reasons", "5 ways to pass"]) {
+      const toggle = why.getByRole("button", { name, exact: true });
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+    for (const width of [600, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll(".koOverviewDialog, .ko-overview-dialog, .koOverviewDialog *, .ko-overview-dialog *")].filter((element) => { const css = getComputedStyle(element); return element === document.documentElement ? element.scrollWidth > element.clientWidth : element.checkVisibility() && /auto|scroll/.test(css.overflowX) && element.scrollWidth > element.clientWidth + 1; }).map((element) => element.className || element.tagName));
+      expect(sideways, `no sideways scroll at ${width}px`).toEqual([]);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
 
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -855,7 +928,7 @@ for (const [edition, url] of [
     const fhir = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "FHIR Test Data" });
     await expect(fhir).toBeVisible();
     await expect(story).toHaveCount(0);
-    await expect(fhir.locator("[aria-current=true]")).toHaveText("114 · did not pass · NUMERFail INR30");
+    await expectSelectedInView(fhir, "114 · did not pass · NUMERFail INR30");
     // Arriving from the Story, the case reads in one sentence; the records stay closed.
     await expect(fhir.locator(":is(.fhirCaseHeader, .fhir-case-header)").getByRole("heading", { level: 3 })).toHaveText("Test patient #114: 1 hospital stay. CMS's answer key says it did not pass.");
     await expect(fhir.locator(":is(.fhirCaseCode, .fhir-case-code)")).toHaveText(/^114 · NUMERFail INR30 · 04048fd6-/);

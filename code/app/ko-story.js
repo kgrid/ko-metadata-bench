@@ -454,6 +454,29 @@ export function testPrefix(title) {
   return { population, outcome: match[2], key: `${population}${match[2]}`, written };
 }
 
+// Items grouped by the test-name prefix of their titles, in the order IP, DENEX, NUMER (Pass before Fail), the
+// rest last under "Other tests"; null when no title has a prefix. Shared by the Story lists and FHIR DATA's case
+// list, so both group the same way. Each group: { key, name, items } (name is the heading without its count).
+export function groupByTestName(items, titleOf) {
+  const prefixes = items.map((item) => testPrefix(titleOf(item)));
+  if (!prefixes.some(Boolean)) return null;
+  return [...GROUP_ORDER, null].map((key) => {
+    const members = items.filter((_, index) => (prefixes[index]?.key ?? null) === key);
+    if (!members.length) return null;
+    const name = key ? `${TEST_GROUPS[key.replace(/(Pass|Fail)$/, "")].heading} (${key})` : STORY_LABELS.otherTests;
+    return { key, name, items: members };
+  }).filter(Boolean);
+}
+
+// The groups as a list shows them: only the shown items, empty groups left out. Each heading counts the group
+// ("…: 76"), or, while searching, what is shown of it ("…: 4 of 76").
+export function shownGroups(groups, shown, searching) {
+  return groups.map((group) => {
+    const items = group.items.filter((item) => shown.includes(item));
+    return { key: group.key, heading: `${group.name}: ${searching ? `${items.length} of ${group.items.length}` : group.items.length}`, items };
+  }).filter((group) => group.items.length);
+}
+
 // True when every stay of the case landed where its prefix says it should.
 function landsAsExpected(item, prefix) {
   const expected = EXPECTED_LISTS[prefix.key];
@@ -491,10 +514,8 @@ export function storyList(model, bucket) {
     };
   });
   // Grouped by test-name prefix (when any title has one), in the order IP, DENEX, NUMER, Pass before Fail; the rest last.
-  const groups = rows.some((row) => row.prefix) ? [...GROUP_ORDER, null].map((key) => {
-    const members = rows.filter((row) => (row.prefix?.key ?? null) === key)
-      .sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
-    if (!members.length) return null;
+  const groups = groupByTestName(rows, (row) => row.prefix?.written ?? "")?.map(({ key, name, items: grouped }) => {
+    const members = [...grouped].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
     const items = members.map((row) => cases.find((item) => item.id === row.id));
     const count = (key2) => items.reduce((total, item) => total + item.counts[key2], 0);
     let line = null;
@@ -510,9 +531,8 @@ export function storyList(model, bucket) {
         line = `${built} ${own} of ${items.length === 1 ? "its" : "their"} ${all} stays ${LANDED_SOME[bucket][own === 1 ? 0 : 1]}.`;
       }
     }
-    const heading = key ? `${TEST_GROUPS[key.replace(/(Pass|Fail)$/, "")].heading} (${key}): ${members.length}` : `${STORY_LABELS.otherTests}: ${members.length}`;
-    return { key, heading, line, count: members.length, cases: members };
-  }).filter(Boolean) : null;
+    return { key, heading: `${name}: ${members.length}`, line, count: members.length, cases: members };
+  }) ?? null;
   return {
     bucket,
     heading,

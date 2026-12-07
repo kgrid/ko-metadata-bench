@@ -375,3 +375,32 @@ test("the card line and dialog title come only from the wording table, keyed by 
   assert.equal(heading("constructor"), null, "only the table's own keys count");
   assert.equal(X.storyHeading([], () => undefined, "x"), null, "no Measure, no heading");
 });
+
+test("cases group by test name (shared by the Story lists and FHIR DATA's case list); while searching a heading reads k of N", () => {
+  const titles = ["NUMERFail a", "Something b", "IPPass c", "DENXPass d", "NUMERPass e", "DENEXPass f", "IPFail g", "NUMERPass h"];
+  const items = titles.map((title) => ({ title }));
+  const groups = X.groupByTestName(items, (item) => item.title);
+  // IP, DENEX, NUMER, Pass before Fail; "Other tests" last; CMS's own spelling DENXPass joins DENEXPass.
+  assert.deepEqual(groups.map((group) => [group.key, group.name, group.items.map((item) => item.title)]), [
+    ["IPPass", "Testing who's in the measure (IPPass)", ["IPPass c"]],
+    ["IPFail", "Testing who's in the measure (IPFail)", ["IPFail g"]],
+    ["DENEXPass", "Testing the set-aside rules (DENEXPass)", ["DENXPass d", "DENEXPass f"]],
+    ["NUMERPass", "Testing the ways to pass (NUMERPass)", ["NUMERPass e", "NUMERPass h"]],
+    ["NUMERFail", "Testing the ways to pass (NUMERFail)", ["NUMERFail a"]],
+    [null, "Other tests", ["Something b"]],
+  ]);
+  assert.equal(groups.reduce((sum, group) => sum + group.items.length, 0), items.length);
+  assert.equal(X.groupByTestName([{ title: "Plain" }], (item) => item.title), null, "no prefixes, no groups");
+  // Not searching: the group's size. Searching: shown of size; empty groups are left out.
+  assert.deepEqual(X.shownGroups(groups, items, false).map((group) => group.heading), [
+    "Testing who's in the measure (IPPass): 1", "Testing who's in the measure (IPFail): 1", "Testing the set-aside rules (DENEXPass): 2",
+    "Testing the ways to pass (NUMERPass): 2", "Testing the ways to pass (NUMERFail): 1", "Other tests: 1",
+  ]);
+  const shown = items.filter((item) => /NUMERPass e|DENXPass d|Something/.test(item.title));
+  assert.deepEqual(X.shownGroups(groups, shown, true).map((group) => [group.heading, group.items.map((item) => item.title)]), [
+    ["Testing the set-aside rules (DENEXPass): 1 of 2", ["DENXPass d"]],
+    ["Testing the ways to pass (NUMERPass): 1 of 2", ["NUMERPass e"]],
+    ["Other tests: 1 of 1", ["Something b"]],
+  ]);
+  assert.deepEqual(X.shownGroups(groups, [], true), []);
+});

@@ -4,11 +4,12 @@
 // fhir-case-explorer.js, which the standalone edition shares through a synced copy.
 // A case opens on one plain sentence from the answer key, CMS's description and the facts
 // the records hold; the answer-key counts and the records themselves are one click away.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
   caseFacts, caseHeadline, caseWhy, caseLabel, caseListLine, caseSummary, codeListIndex, FHIR_DATA_LABELS as L, filterCases, findResource, listCases, loadCase,
-  prefixLegend, whyIndex, PREFIX_NOTEBOOK, readableFields, resourceInventory, resourceReferences,
+  whyIndex, readableFields, resourceInventory, resourceReferences,
 } from "./fhir-case-explorer.js";
+import { groupByTestName, shownGroups, STORY_LABELS } from "./ko-story.js";
 
 type Props = { objectName: string; heading?: { title: string; subtitle: string } | null; back?: { label: string; onBack: () => void } | null; paths: string[]; read: (path: string) => string | undefined; onClose: () => void; initialCaseId?: string | null };
 type Tab = "summary" | "resources" | "detail";
@@ -16,7 +17,9 @@ type Tab = "summary" | "resources" | "detail";
 export function FhirCaseExplorerView({ objectName, heading, back, paths, read, onClose, initialCaseId }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
   const cases = useMemo(() => listCases(paths, read, read("test/cases/README.txt") ?? ""), [paths, read]);
-  const legend = useMemo(() => prefixLegend(cases, read(PREFIX_NOTEBOOK)), [cases, read]);
+  // The case list, grouped by test name as the Story lists are (group sizes counted over all cases).
+  type CaseItem = (typeof cases)[number];
+  const groups = useMemo(() => groupByTestName(cases, (item: CaseItem) => item.title) as { key: string | null; name: string; items: CaseItem[] }[] | null, [cases]);
   const [query, setQuery] = useState("");
   const [caseId, setCaseId] = useState<string>(() => (initialCaseId && cases.some((item) => item.id === initialCaseId) ? initialCaseId : cases[0]?.id) ?? "");
   const [tab, setTab] = useState<Tab>("summary");
@@ -32,8 +35,13 @@ export function FhirCaseExplorerView({ objectName, heading, back, paths, read, o
   const why = useMemo(() => caseWhy(whyData, selected, loaded), [whyData, selected, loaded]);
   const inventory = useMemo(() => loaded ? resourceInventory(loaded) : [], [loaded]);
   const entry = loaded && resourceKey ? findResource(loaded, resourceKey) : null;
+  // The selected case stays in view in the list (on opening, on choosing, and while searching).
+  const pickerRef = useRef<HTMLElement>(null);
+  useEffect(() => { pickerRef.current?.querySelector<HTMLElement>("[aria-current=true]")?.scrollIntoView({ block: "nearest" }); }, [caseId, query]);
   const chooseCase = (id: string) => { setCaseId(id); setTab("summary"); setResourceKey(null); setRecordsOpen(false); };
   const openResource = (key: string) => { setResourceKey(key); setTab("detail"); setRecordsOpen(true); };
+
+  const caseButtons = (items: typeof cases) => <ul>{items.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} title={item.id} onClick={() => chooseCase(item.id)}>{caseListLine(item)}</button></li>)}</ul>;
 
   return <div className="koOverviewBackdrop" role="presentation"><section className="koOverviewDialog fhirDataDialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title" aria-describedby={heading ? "fhir-data-view-subtitle" : undefined}>
     <header><div><span>{L.dialogKicker}</span><h2 id="fhir-data-view-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="fhir-data-view-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label="Close FHIR test data">×</button></header>
@@ -42,13 +50,10 @@ export function FhirCaseExplorerView({ objectName, heading, back, paths, read, o
       <aside className="fhirCasePicker">
         <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Number, title, ID or description" aria-label={L.search} />
         <p className="fhirCaseCount" aria-live="polite">{visible.length} of {cases.length} test cases</p>
-        <nav aria-label={L.caseList}><ul>{visible.map((item) => <li key={item.id}><button type="button" className={item.id === caseId ? "active" : ""} aria-current={item.id === caseId ? "true" : undefined} title={item.id} onClick={() => chooseCase(item.id)}>{caseListLine(item)}</button></li>)}</ul></nav>
-        {legend && <details className="fhirPrefixLegend"><summary>{L.legendTitle}</summary>
-          <p>{L.legendIntro}</p>
-          <table className="fhirTable"><thead><tr><th>{L.legendPrefix}</th><th>{L.legendPopulation}</th><th>{L.legendCases}</th></tr></thead><tbody>{legend.rows.map((row) => <tr key={row.prefix}><td><code>{row.prefix}</code></td><td>{row.label}</td><td>{row.cases}</td></tr>)}</tbody></table>
-          <p className="fhirNote">{L.legendCheck}</p>
-          <h4>{L.legendQuotes}</h4>{legend.quotes.map((item) => <blockquote key={item.cite}><p>{item.text}</p><cite>{item.cite}</cite></blockquote>)}
-        </details>}
+        {groups && <p className="fhirCaseLegend">{STORY_LABELS.legendShort}</p>}
+        <nav aria-label={L.caseList} ref={pickerRef}>{groups
+          ? (shownGroups(groups, visible, Boolean(query.trim())) as { key: string | null; heading: string; items: CaseItem[] }[]).map((group) => <section key={group.key ?? "other"} className="fhirCaseGroup" aria-label={group.heading}><h4>{group.heading}</h4>{caseButtons(group.items)}</section>)
+          : caseButtons(visible)}</nav>
       </aside>
       {loaded && selected ? <main className="fhirCaseMain">
         {/* The plain sentence is the heading; the test's code name and ID sit under it in small grey text. */}
@@ -58,7 +63,7 @@ export function FhirCaseExplorerView({ objectName, heading, back, paths, read, o
           <p className="fhirRecordsLine">{L.recordsLine}</p>
         </section>
         {facts.length > 0 && <section className="fhirCaseFacts" aria-label={L.factsTitle}><h4>{L.factsTitle}</h4>
-          <ul>{facts.map((fact, index) => <li key={index}><span className="fhirFactLabel">{fact.label}:</span> {fact.text} {fact.sources.map((key, index) => <Fragment key={key}>{index > 0 && " "}<button type="button" className="fhirSourceLink" onClick={() => openResource(key)} aria-label={`Open ${key}`}>{`${key.split("/")[0]}/${key.split("/")[1].slice(0, 8)}`}</button></Fragment>)}</li>)}</ul>
+          <ul>{facts.map((fact, index) => <li key={index}><span className="fhirFactLabel">{fact.label}:</span> {fact.text} {fact.tail && <><span className="fhirFactTail">· {fact.tail}</span> </>}{fact.sources.map((key, index) => <Fragment key={key}>{index > 0 && " "}<button type="button" className="fhirSourceLink" onClick={() => openResource(key)} aria-label={`Open ${key}`}>{`${key.split("/")[0]}/${key.split("/")[1].slice(0, 8)}`}</button></Fragment>)}</li>)}</ul>
         </section>}
         {why && <details key={`why-${caseId}`} className="fhirWhy" open><summary>{L.whyTitle}</summary><section aria-label={L.whyTitle}>
           {why.noStay && <p className="fhirWhyNoStay">{why.noStay}</p>}
@@ -66,7 +71,7 @@ export function FhirCaseExplorerView({ objectName, heading, back, paths, read, o
           {why.stays.map((stay) => <div key={stay.stay} className="fhirWhyStay" role="group" aria-label={stay.heading}>
             <p className="fhirWhyHead"><strong>{stay.heading}</strong> <button type="button" className="fhirSourceLink" onClick={() => openResource(stay.stay)} aria-label={`Open ${stay.stay}`}>{`${stay.stay.split("/")[0]}/${stay.stay.split("/")[1].slice(0, 8)}`}</button></p>
             <p className="fhirWhyResult">{stay.result}</p>
-            {stay.lines.map((line, index) => <Fragment key={index}><p className="fhirWhyLine">{line.text}</p>
+            {stay.lines.map((line, index) => <Fragment key={index}>{line.all ? <WhyAll all={line.all} id={`fhir-why-${stay.stay.replace(/\W/g, "-")}-${index}`} /> : <p className="fhirWhyLine">{line.text}</p>}
               {line.reasons.length > 0 && <ul>{line.reasons.map((reason: { text: string; cite: string | null }, index: number) => <li key={index}>{reason.text}{reason.cite && <> <cite>{reason.cite}</cite></>}</li>)}</ul>}</Fragment>)}
           </div>)}
           {why.answerKey && <p className="fhirWhyAnswerKey">{why.answerKey}</p>}
@@ -114,4 +119,14 @@ function ResourceDetail({ entry, references, onOpen }: { entry: Entry; reference
     {references.length > 0 && <table className="fhirTable"><caption>References</caption><thead><tr><th>Where</th><th>Points to</th></tr></thead><tbody>{references.map((reference, index) => <tr key={`${reference.path}-${index}`}><td>{reference.path}</td><td>{reference.target ? <button type="button" className="fhirLink" onClick={() => onOpen(reference.target!)}>{reference.reference}</button> : <span>{reference.reference} <em>({L.unresolved})</em></span>}</td></tr>)}</tbody></table>}
     <details className="fhirRaw"><summary>{L.rawJson}</summary><pre><code>{entry.text}</code></pre></details>
   </article>;
+}
+
+// "Set aside? No: none of the 6 reasons applied.": "6 reasons" opens the KO's plain lines, each with its CQL lines. Closed by default.
+type WhyItem = { text: string; cite: string | null };
+function WhyAll({ all, id }: { all: { before: string; label: string; after: string; items: WhyItem[] }; id: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <p className="fhirWhyLine">{all.before}<button type="button" className="fhirWhyAll" aria-expanded={open} aria-controls={id} onClick={() => setOpen((value) => !value)}>{all.label}</button>{all.after}</p>
+    {open && <ul id={id} className="fhirWhyAllList">{all.items.map((item, index) => <li key={index}>{item.text}{item.cite && <> <cite>{item.cite}</cite></>}</li>)}</ul>}
+  </>;
 }

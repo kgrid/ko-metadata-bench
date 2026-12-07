@@ -834,24 +834,16 @@ const FHIR_DATA_LABELS = Object.freeze({
   unresolved: "not in this case's files",
   rawJson: "Raw JSON (as in the file)",
   outcome: "Expected outcome, per hospital stay (from the counts above)",
-  legendTitle: "What the title prefixes mean",
-  legendIntro: "A prefix names the population a case tests. \u201cPass\u201d means the case expects its stay to be counted in that population; \u201cFail\u201d means it expects it not to be. \u201cPass\u201d does not mean the care standard was met.",
-  legendCheck: "Checked against every case's expected counts: each prefix agrees.",
-  legendPrefix: "Prefix",
-  legendPopulation: "Population it names",
-  legendCases: "Cases",
-  legendQuotes: "From the knowledge object",
   recordsLine: "These are the records the rules read for this patient.",
   factsTitle: "What the records say",
   whyTitle: "Why it landed here",
   showRecords: "Show the records",
   showCounts: "Show the answer-key counts",
-  descriptionLine: "CMS test description (as written):",
+  descriptionLine: "CMS's description:",
 });
 
 // How a code without a name in the file is named in the case facts.
 const CODE_LIST_WORDS = Object.freeze({
-  inCodeList: "in code list:",
   notInCodeLists: "not in the included code lists",
 });
 
@@ -1023,8 +1015,11 @@ const WHY_WORDS = Object.freeze({
   result: "Result:",
   setAsideBecause: "Set aside, because:",
   passedBecause: "Passed, because:",
-  notSetAside: "Set aside? No: none of the {n} reasons applied.",
-  notPassed: "Passed? No: none of the {n} ways to pass applied.",
+  notSetAside: "Set aside? No: none of the {all} applied.",
+  notPassed: "Passed? No: none of the {all} applied.",
+  // The words that open the full list, in the sentences above.
+  allReasons: "{n} reasons",
+  allWays: "{n} ways to pass",
   agrees: "CMS's answer key agrees.",
   differs: "This run differs from CMS's answer key, which says {said}.",
   knownDifference: "Known difference, declared by this knowledge object:",
@@ -1071,6 +1066,14 @@ function whyIndex(paths, read) {
 
 const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
 
+// "None of the 6 reasons applied": the sentence, split around the words that open the full list (the run's own
+// parts, each with the KO's plain line and its CQL lines). The count and the list come from the same parts.
+function whyNone(sentence, words, items) {
+  const all = words.replace("{n}", String(items.length));
+  const [before, after] = sentence.split("{all}");
+  return { text: `${before}${all}${after}`, reasons: [], all: { before, label: all, after, items } };
+}
+
 // The section for one case, or null when the KO has no recorded per-stay run for it.
 function caseWhy(index, item, loaded) {
   if (!index || !item?.outcome) return null;
@@ -1089,9 +1092,10 @@ function caseWhy(index, item, loaded) {
     tally[setAside ? "leftOut" : passed ? "met" : "notMet"] += 1;
     const resource = loaded?.resources?.find((entry) => `${entry.type}/${entry.id}` === stay.stay)?.resource;
     const start = dayOf(resource?.period?.start), end = dayOf(resource?.period?.end);
+    /** @type {{ text: string, reasons: { text: string, cite: string | null }[], all?: { before: string, label: string, after: string, items: { text: string, cite: string | null }[] } }[]} */
     const lines = setAside ? [{ text: WHY_WORDS.setAsideBecause, reasons: stay.setAsideBy.map(index.label) }]
       : passed ? [{ text: WHY_WORDS.passedBecause, reasons: stay.passedBy.map(index.label) }]
-      : [{ text: WHY_WORDS.notSetAside.replace("{n}", index.setAsideParts.length), reasons: [] }, { text: WHY_WORDS.notPassed.replace("{n}", index.passedParts.length), reasons: [] }];
+      : [whyNone(WHY_WORDS.notSetAside, WHY_WORDS.allReasons, index.setAsideParts.map(index.label)), whyNone(WHY_WORDS.notPassed, WHY_WORDS.allWays, index.passedParts.map(index.label))];
     blocks.push({ stay: stay.stay, heading: [WHY_WORDS.stay, start && end ? `${start} to ${end}` : start].filter(Boolean).join(" "), result: `${WHY_WORDS.result} ${result}.`, lines });
   }
   const agrees = tally.stays === item.outcome.stays && tally.met === item.outcome.met && tally.leftOut === item.outcome.leftOut;
@@ -1109,7 +1113,6 @@ function caseWhy(index, item, loaded) {
 // CMS case-title prefixes ("NUMERPass ...", as MADiE stores them) and the population each names.
 // "DENXPass" is kept because one CMS108 case is titled that way.
 const PREFIX_POPULATIONS = [["DENEX", "denominator-exclusion"], ["DENX", "denominator-exclusion"], ["NUMER", "numerator"], ["DEN", "denominator"], ["IP", "initial-population"]];
-const PREFIX_NOTEBOOK = "auxiliary/experiments/05-test-case-coverage/NOTEBOOK.md";
 /** @param {string} title */
 function titlePrefix(title) {
   const match = /^(DENEX|DENX|NUMER|DEN|IP)(Pass|Fail)(?![A-Za-z])/.exec(String(title ?? ""));
@@ -1118,29 +1121,17 @@ function titlePrefix(title) {
   return { prefix: match[1] + match[2], code, pass: match[2] === "Pass" };
 }
 
-// The prefix legend, or null. It is shown only when every case has a known prefix that agrees
-// with its own expected counts (Pass: that population counts 1 or more; Fail: it counts 0), and
-// the knowledge object's own explanation can be quoted from its file, line by line.
-/** @param {CaseListItem[]} cases @param {string | undefined} notebookText */
-function prefixLegend(cases, notebookText) {
-  if (!cases.length || typeof notebookText !== "string") return null;
-  const lines = notebookText.split("\n");
-  const quote = (test, pick) => { const index = lines.findIndex(test); return index < 0 ? null : { text: pick(lines[index]), cite: `${PREFIX_NOTEBOOK}:${index + 1}` }; };
-  const series = quote((line) => line.includes("which says which population a case is about"), (line) => line.slice(line.indexOf("CMS's files only give the series")).trim());
-  const inOut = quote((line) => line.startsWith("\"In\" means the case expects the stay to be counted in that population"), (line) => line.trim());
-  if (!series || !series.text.startsWith("CMS's files") || !inOut) return null;
-  /** @type {Map<string, { prefix: string, code: string, label: string, pass: boolean, cases: number }>} */
-  const rows = new Map();
-  for (const item of cases) {
+// Cases whose title prefix does not agree with their own expected counts (Pass: that population counts 1 or
+// more; Fail: it counts 0), or that have no known prefix. Empty when every title says what its case tests.
+/** @param {CaseListItem[]} cases @returns {{ id: string, title: string, why: string }[]} */
+function prefixDisagreements(cases) {
+  return cases.flatMap((item) => {
     const prefix = titlePrefix(item.title);
-    const count = item.populations.find((population) => population.code === prefix?.code)?.count;
-    if (!prefix || !Number.isInteger(count) || (prefix.pass ? count < 1 : count !== 0)) return null;
-    const row = rows.get(prefix.prefix) ?? { prefix: prefix.prefix, code: prefix.code, label: POPULATION_LABELS.find(([code]) => code === prefix.code)[1], pass: prefix.pass, cases: 0 };
-    row.cases += 1;
-    rows.set(prefix.prefix, row);
-  }
-  const order = (row) => POPULATION_LABELS.findIndex(([code]) => code === row.code) * 2 + (row.pass ? 0 : 1);
-  return { rows: [...rows.values()].sort((a, b) => order(a) - order(b) || a.prefix.localeCompare(b.prefix)), quotes: [series, inOut] };
+    if (!prefix) return [{ id: item.id, title: item.title, why: "no known prefix" }];
+    const count = item.populations.find((population) => population.code === prefix.code)?.count;
+    if (!Number.isInteger(count)) return [{ id: item.id, title: item.title, why: `no ${prefix.code} count` }];
+    return (prefix.pass ? count >= 1 : count === 0) ? [] : [{ id: item.id, title: item.title, why: `${prefix.prefix} but ${prefix.code} counts ${count}` }];
+  });
 }
 
 /** @param {CaseListItem} item */
@@ -1325,18 +1316,36 @@ function parseJson(text) {
 }
 
 const datePart = (value) => typeof value === "string" ? value.slice(0, 10) : "";
-// A code's name: the file's own display; otherwise "code (system) · in code list: …" from the KO's lists.
-function codingName(coding, lists) {
-  if (typeof coding?.display === "string" && coding.display) return coding.display;
-  if (typeof coding?.code !== "string") return "";
-  const found = lists.get(`${coding.system ?? ""}|${coding.code}`);
-  const where = found?.length ? `${CODE_LIST_WORDS.inCodeList} ${found.join("; ")}` : CODE_LIST_WORDS.notInCodeLists;
-  return `${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""} · ${where}`;
+// A coded value, for a fact line: { lead, tail }. The lead names the included code lists that hold any of its
+// codes; otherwise the file's own display (or text); otherwise "not in the included code lists". The tail holds
+// the file's display (when a code list name led) and every code with its system; a code in none of the included
+// lists says so there.
+function conceptParts(concept, lists) {
+  const codings = (concept?.coding ?? []).filter((coding) => typeof coding?.code === "string");
+  const names = [], inLists = [], outside = [];
+  let display = "";
+  for (const coding of codings) {
+    const found = lists?.get(`${coding.system ?? ""}|${coding.code}`) ?? [];
+    for (const name of found) if (!names.includes(name)) names.push(name);
+    (found.length ? inLists : outside).push(`${coding.code}${coding.system ? ` (${shortSystem(coding.system)})` : ""}`);
+    if (!display && typeof coding.display === "string" && coding.display) display = coding.display;
+  }
+  if (!display && typeof concept?.text === "string") display = concept.text;
+  const lead = names.length ? names.join("; ") : display || (codings.length ? CODE_LIST_WORDS.notInCodeLists : "");
+  const tail = [
+    names.length && display ? display : "",
+    inLists.join(", "),
+    outside.length ? (lead === CODE_LIST_WORDS.notInCodeLists ? outside.join(", ") : `${outside.join(", ")} ${CODE_LIST_WORDS.notInCodeLists}`) : "",
+  ].filter(Boolean);
+  return { lead, tail };
 }
-const conceptName = (concept, lists) => (concept?.coding ?? []).map((coding) => codingName(coding, lists)).filter(Boolean).join("; ") || (typeof concept?.text === "string" ? concept.text : "");
 const firstConcept = (value) => Array.isArray(value) ? value[0] : value;
 const withDate = (text, date) => [text, datePart(date)].filter(Boolean).join(", ");
+// "INR, result 3, on 2026-11-01" (value and date only where the file has them).
+const factLine = (lead, date, value = "") => [lead, value && `result ${value}`, datePart(date) && `on ${datePart(date)}`].filter(Boolean).join(", ");
 const withReason = (text, reason) => reason ? `${text}; reason: ${reason}` : text;
+// A unit written only as a curly-brace annotation ("{INR}") is a label, not a unit: it is not shown.
+const unitText = (unit) => typeof unit === "string" && unit && !/^\{[^}]*\}$/.test(unit) ? ` ${unit}` : "";
 
 // Whole years between a birth date and a date, both as written (YYYY-MM-DD).
 function ageOn(birthDate, date) {
@@ -1347,10 +1356,18 @@ function ageOn(birthDate, date) {
 
 // The plain facts at the top of a case, one per line, each naming the resources it was read from.
 // A fact is listed only when its fields are in the files; nothing is classed as prevention here.
-/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, sources: string[] }[]} */
+/** @param {LoadedCase} loaded @param {Map<string, string[]>} lists @returns {{ label: string, text: string, tail: string | null, sources: string[] }[]} */
 function caseFacts(loaded, lists = new Map()) {
   const facts = [];
-  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, sources: entries.filter(Boolean).map(resourceKey) }); };
+  const add = (label, text, ...entries) => { if (text) facts.push({ label, text, tail: null, sources: entries.filter(Boolean).map(resourceKey) }); };
+  // A fact read from codes: the line, and the codes in its tail.
+  const coded = (label, concept, date, entry, { value = "", reason = null, more = [] } = {}) => {
+    const main = conceptParts(concept, lists), because = reason ? conceptParts(reason, lists) : null;
+    const text = withReason(factLine(main.lead, date, value), because?.lead);
+    if (!text) return;
+    const tail = [...main.tail, ...(because?.tail ?? []), ...more].filter(Boolean).join(" · ");
+    facts.push({ label, text, tail: tail || null, sources: [entry].filter(Boolean).map(resourceKey) });
+  };
   const of = (type) => loaded.resources.filter((entry) => entry.type === type);
   const patient = of("Patient")[0];
   const birthDate = typeof patient?.resource.birthDate === "string" ? patient.resource.birthDate : "";
@@ -1376,44 +1393,48 @@ function caseFacts(loaded, lists = new Map()) {
   for (const claim of of("Claim")) for (const diagnosis of claim.resource.diagnosis ?? []) {
     if (!(diagnosis?.type ?? []).some((type) => (type?.coding ?? []).some((coding) => coding?.code === "principal"))) continue;
     if (typeof diagnosis.diagnosisReference?.reference === "string") main.add(diagnosis.diagnosisReference.reference);
-    else if (diagnosis.diagnosisCodeableConcept) add("Main diagnosis", conceptName(diagnosis.diagnosisCodeableConcept, lists), claim);
+    else if (diagnosis.diagnosisCodeableConcept) coded("Main diagnosis", diagnosis.diagnosisCodeableConcept, null, claim);
   }
   for (const condition of of("Condition")) {
     const r = condition.resource;
-    add(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", withDate(conceptName(r.code, lists), r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate), condition);
+    coded(main.has(resourceKey(condition)) ? "Main diagnosis" : "Diagnosis", r.code, r.onsetDateTime ?? r.onsetPeriod?.start ?? r.recordedDate, condition);
   }
   for (const procedure of of("Procedure")) {
     const r = procedure.resource;
     const label = r.status === "completed" ? "Procedure done" : r.status === "not-done" ? "Procedure not done" : `Procedure (${r.status ?? "no status"})`;
-    add(label, withReason(withDate(conceptName(r.code, lists), r.performedDateTime ?? r.performedPeriod?.start), conceptName(firstConcept(r.statusReason), lists)), procedure);
+    coded(label, r.code, r.performedDateTime ?? r.performedPeriod?.start, procedure, { reason: firstConcept(r.statusReason) });
   }
   for (const given of of("MedicationAdministration")) {
     const r = given.resource;
     const label = r.status === "completed" ? "Medicine given" : r.status === "not-done" ? "Medicine not given" : `Medicine (${r.status ?? "no status"})`;
-    add(label, withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.effectiveDateTime ?? r.effectivePeriod?.start), conceptName(firstConcept(r.statusReason), lists)), given);
+    coded(label, r.medicationCodeableConcept, r.effectiveDateTime ?? r.effectivePeriod?.start, given, { reason: firstConcept(r.statusReason) });
   }
-  const doNotPerformReason = (r) => conceptName(firstConcept(r.reasonCode), lists) || conceptName((r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept, lists);
+  const doNotPerformReason = (r) => firstConcept(r.reasonCode) ?? (r.extension ?? []).find((item) => String(item?.url ?? "").endsWith("doNotPerformReason"))?.valueCodeableConcept ?? null;
   for (const order of of("MedicationRequest")) {
     const r = order.resource;
-    add(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", withReason(withDate(conceptName(r.medicationCodeableConcept, lists), r.authoredOn), doNotPerformReason(r)), order);
+    coded(r.doNotPerform ? "Medicine ordered not to be given" : "Medicine ordered", r.medicationCodeableConcept, r.authoredOn, order, { reason: doNotPerformReason(r) });
   }
   for (const order of of("ServiceRequest")) {
     const r = order.resource;
-    add(r.doNotPerform ? "Ordered not to be done" : "Ordered", withReason(withDate(conceptName(r.code, lists), r.authoredOn), doNotPerformReason(r)), order);
+    coded(r.doNotPerform ? "Ordered not to be done" : "Ordered", r.code, r.authoredOn, order, { reason: doNotPerformReason(r) });
   }
   for (const task of of("Task")) {
     const r = task.resource;
     const focus = typeof r.focus?.reference === "string" ? findResource(loaded, r.focus.reference) : null;
-    add(r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), conceptName(r.statusReason, lists)), task, focus);
+    // A task has no code of its own: its line names the request it is about; a coded reason keeps its codes in the tail.
+    const because = r.statusReason ? conceptParts(r.statusReason, lists) : null;
+    const text = withReason(withDate(focus ? `${focus.type}/${focus.id.slice(0, 8)}` : "", r.executionPeriod?.start), because?.lead);
+    if (text) facts.push({ label: r.status === "rejected" ? "Request refused" : `Request (${r.status ?? "no status"})`, text, tail: because?.tail.join(" · ") || null, sources: [task, focus].filter(Boolean).map(resourceKey) });
   }
   for (const test of of("Observation")) {
     const r = test.resource;
-    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${r.valueQuantity.unit ? ` ${r.valueQuantity.unit}` : ""}` : conceptName(r.valueCodeableConcept, lists);
-    add("Test", withDate([conceptName(r.code, lists), value && `result: ${value}`].filter(Boolean).join("; "), r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued), test);
+    const coded_ = r.valueCodeableConcept ? conceptParts(r.valueCodeableConcept, lists) : null;
+    const value = typeof r.valueQuantity?.value === "number" ? `${r.valueQuantity.value}${unitText(r.valueQuantity.unit)}` : coded_?.lead ?? "";
+    coded("Test", r.code, r.effectiveDateTime ?? r.effectivePeriod?.start ?? r.issued, test, { value, more: coded_?.tail ?? [] });
   }
   return facts;
 }
-return Object.freeze({ FHIR_DATA_LABELS, CODE_LIST_WORDS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, caseHeadline, WHY_WORDS, whyIndex, caseWhy, PREFIX_NOTEBOOK, titlePrefix, prefixLegend, caseLabel, caseListLine, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource, codeListIndex, ageOn, caseFacts });
+return Object.freeze({ FHIR_DATA_LABELS, CODE_LIST_WORDS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, caseHeadline, WHY_WORDS, whyIndex, caseWhy, titlePrefix, prefixDisagreements, caseLabel, caseListLine, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource, codeListIndex, ageOn, caseFacts });
 })();
 /* FHIR_CASE_EXPLORER_END */
 /* KO_CONFIG_EXPLORER_START */
@@ -2467,6 +2488,29 @@ function testPrefix(title) {
   return { population, outcome: match[2], key: `${population}${match[2]}`, written };
 }
 
+// Items grouped by the test-name prefix of their titles, in the order IP, DENEX, NUMER (Pass before Fail), the
+// rest last under "Other tests"; null when no title has a prefix. Shared by the Story lists and FHIR DATA's case
+// list, so both group the same way. Each group: { key, name, items } (name is the heading without its count).
+function groupByTestName(items, titleOf) {
+  const prefixes = items.map((item) => testPrefix(titleOf(item)));
+  if (!prefixes.some(Boolean)) return null;
+  return [...GROUP_ORDER, null].map((key) => {
+    const members = items.filter((_, index) => (prefixes[index]?.key ?? null) === key);
+    if (!members.length) return null;
+    const name = key ? `${TEST_GROUPS[key.replace(/(Pass|Fail)$/, "")].heading} (${key})` : STORY_LABELS.otherTests;
+    return { key, name, items: members };
+  }).filter(Boolean);
+}
+
+// The groups as a list shows them: only the shown items, empty groups left out. Each heading counts the group
+// ("…: 76"), or, while searching, what is shown of it ("…: 4 of 76").
+function shownGroups(groups, shown, searching) {
+  return groups.map((group) => {
+    const items = group.items.filter((item) => shown.includes(item));
+    return { key: group.key, heading: `${group.name}: ${searching ? `${items.length} of ${group.items.length}` : group.items.length}`, items };
+  }).filter((group) => group.items.length);
+}
+
 // True when every stay of the case landed where its prefix says it should.
 function landsAsExpected(item, prefix) {
   const expected = EXPECTED_LISTS[prefix.key];
@@ -2504,10 +2548,8 @@ function storyList(model, bucket) {
     };
   });
   // Grouped by test-name prefix (when any title has one), in the order IP, DENEX, NUMER, Pass before Fail; the rest last.
-  const groups = rows.some((row) => row.prefix) ? [...GROUP_ORDER, null].map((key) => {
-    const members = rows.filter((row) => (row.prefix?.key ?? null) === key)
-      .sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
-    if (!members.length) return null;
+  const groups = groupByTestName(rows, (row) => row.prefix?.written ?? "")?.map(({ key, name, items: grouped }) => {
+    const members = [...grouped].sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity));
     const items = members.map((row) => cases.find((item) => item.id === row.id));
     const count = (key2) => items.reduce((total, item) => total + item.counts[key2], 0);
     let line = null;
@@ -2523,9 +2565,8 @@ function storyList(model, bucket) {
         line = `${built} ${own} of ${items.length === 1 ? "its" : "their"} ${all} stays ${LANDED_SOME[bucket][own === 1 ? 0 : 1]}.`;
       }
     }
-    const heading = key ? `${TEST_GROUPS[key.replace(/(Pass|Fail)$/, "")].heading} (${key}): ${members.length}` : `${STORY_LABELS.otherTests}: ${members.length}`;
-    return { key, heading, line, count: members.length, cases: members };
-  }).filter(Boolean) : null;
+    return { key, heading: `${name}: ${members.length}`, line, count: members.length, cases: members };
+  }) ?? null;
   return {
     bucket,
     heading,
@@ -2588,7 +2629,7 @@ function storyHeading(paths, read, objectName) {
   if (!wording?.dialogTitle || !wording.dialogSubtitle) return null;
   return { cardSubtitle: wording.cardSubtitle ?? null, cardLine: wording.cardLine ?? null, title: wording.dialogTitle, subtitle: wording.dialogSubtitle.replace("{name}", objectName) };
 }
-return Object.freeze({ STORY_LABELS, MEASURE_WORDING, GENERIC_WORDING, reportCounts, hasStory, sumExpected, parseCsv, BUCKETS, caseBuckets, buildStoryModel, wholePercent, shortPercent, staysNote, storyText, caseResult, TEST_GROUPS, testPrefix, LISTS, storyList, resultBar, graphicCaption, storyHeading });
+return Object.freeze({ STORY_LABELS, MEASURE_WORDING, GENERIC_WORDING, reportCounts, hasStory, sumExpected, parseCsv, BUCKETS, caseBuckets, buildStoryModel, wholePercent, shortPercent, staysNote, storyText, caseResult, TEST_GROUPS, testPrefix, groupByTestName, shownGroups, LISTS, storyList, resultBar, graphicCaption, storyHeading });
 })();
 /* KO_STORY_END */
 /* KO_RULE_FILES_START */
@@ -2985,14 +3026,18 @@ function openFhirDataView(objectId,options={}){
   const X=FhirCaseExplorer,L=X.FHIR_DATA_LABELS,e=escapeHtml,dash=value=>value===null||value===undefined||value===""?"—":value;
   const paths=filesForObject(objectId),read=path=>overrides[key(objectId,path)];
   const cases=X.listCases(paths,read,read("test/cases/README.txt")??"");
-  const legend=X.prefixLegend(cases,read(X.PREFIX_NOTEBOOK));
-  const legendHtml=legend?`<details class="fhir-prefix-legend"><summary>${e(L.legendTitle)}</summary><p>${e(L.legendIntro)}</p><table class="fhir-table"><thead><tr><th>${e(L.legendPrefix)}</th><th>${e(L.legendPopulation)}</th><th>${e(L.legendCases)}</th></tr></thead><tbody>${legend.rows.map(row=>`<tr><td><code>${e(row.prefix)}</code></td><td>${e(row.label)}</td><td>${e(row.cases)}</td></tr>`).join("")}</tbody></table><p class="fhir-note">${e(L.legendCheck)}</p><h4>${e(L.legendQuotes)}</h4>${legend.quotes.map(item=>`<blockquote><p>${e(item.text)}</p><cite>${e(item.cite)}</cite></blockquote>`).join("")}</details>`:"";
+  // The case list, grouped by test name as the Story lists are (KoStory.groupByTestName; group sizes over all cases).
+  const groups=KoStory.groupByTestName(cases,item=>item.title);
   const lists=X.codeListIndex(paths,read),whyData=X.whyIndex(paths,read);
   const state={query:"",caseId:(options.caseId&&cases.some(item=>item.id===options.caseId)?options.caseId:cases[0]?.id)??"",tab:"summary",resourceKey:null,loaded:null,recordsOpen:false,whyOpen:true};
   const backdrop=document.createElement("div");backdrop.className="ko-overview-backdrop";
-  backdrop.innerHTML=`<section class="ko-overview-dialog fhir-data-dialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title"${storyHeadingStandalone(objectId)?` aria-describedby="fhir-data-view-subtitle"`:""}><header><div><span>${e(L.dialogKicker)}</span><h2 id="fhir-data-view-title">${e(storyHeadingStandalone(objectId)?.title??objectName(objectId))}</h2>${storyHeadingStandalone(objectId)?`<p class="ko-dialog-subtitle" id="fhir-data-view-subtitle">${e(storyHeadingStandalone(objectId).subtitle)}</p>`:""}</div><button type="button" aria-label="Close FHIR test data">×</button></header>${options.back?`<div class="fhir-back-row"><button type="button" class="story-link story-back" data-fhir-back>${e(options.back.list?options.back.list.backLabel:KoStory.STORY_LABELS.backToStory)}</button></div>`:""}<div class="fhir-data-body"><aside class="fhir-case-picker"><input type="search" placeholder="Number, title, ID or description" aria-label="${e(L.search)}"><p class="fhir-case-count" aria-live="polite"></p><nav aria-label="${e(L.caseList)}"><ul></ul></nav>${legendHtml}</aside><main class="fhir-case-main"></main></div></section>`;
-  const list=backdrop.querySelector(".fhir-case-picker ul"),count=backdrop.querySelector(".fhir-case-count"),main=backdrop.querySelector(".fhir-case-main");
-  const renderList=()=>{const visible=X.filterCases(cases,state.query);count.textContent=`${visible.length} of ${cases.length} test cases`;list.innerHTML=visible.map(item=>`<li><button type="button" data-fhir-case="${e(item.id)}" title="${e(item.id)}"${item.id===state.caseId?' class="active" aria-current="true"':""}>${e(X.caseListLine(item))}</button></li>`).join("")};
+  backdrop.innerHTML=`<section class="ko-overview-dialog fhir-data-dialog" role="dialog" aria-modal="true" aria-labelledby="fhir-data-view-title"${storyHeadingStandalone(objectId)?` aria-describedby="fhir-data-view-subtitle"`:""}><header><div><span>${e(L.dialogKicker)}</span><h2 id="fhir-data-view-title">${e(storyHeadingStandalone(objectId)?.title??objectName(objectId))}</h2>${storyHeadingStandalone(objectId)?`<p class="ko-dialog-subtitle" id="fhir-data-view-subtitle">${e(storyHeadingStandalone(objectId).subtitle)}</p>`:""}</div><button type="button" aria-label="Close FHIR test data">×</button></header>${options.back?`<div class="fhir-back-row"><button type="button" class="story-link story-back" data-fhir-back>${e(options.back.list?options.back.list.backLabel:KoStory.STORY_LABELS.backToStory)}</button></div>`:""}<div class="fhir-data-body"><aside class="fhir-case-picker"><input type="search" placeholder="Number, title, ID or description" aria-label="${e(L.search)}"><p class="fhir-case-count" aria-live="polite"></p>${groups?`<p class="fhir-case-legend">${e(KoStory.STORY_LABELS.legendShort)}</p>`:""}<nav aria-label="${e(L.caseList)}"></nav></aside><main class="fhir-case-main"></main></div></section>`;
+  const list=backdrop.querySelector(".fhir-case-picker nav"),count=backdrop.querySelector(".fhir-case-count"),main=backdrop.querySelector(".fhir-case-main");
+  const caseButtons=items=>`<ul>${items.map(item=>`<li><button type="button" data-fhir-case="${e(item.id)}" title="${e(item.id)}"${item.id===state.caseId?' class="active" aria-current="true"':""}>${e(X.caseListLine(item))}</button></li>`).join("")}</ul>`;
+  // Grouped when the titles allow; while searching a heading reads "4 of 76". The selected case stays in view.
+  const renderList=()=>{const visible=X.filterCases(cases,state.query),searching=Boolean(state.query.trim());count.textContent=`${visible.length} of ${cases.length} test cases`;
+    list.innerHTML=groups?KoStory.shownGroups(groups,visible,searching).map(group=>`<section class="fhir-case-group" aria-label="${e(group.heading)}"><h4>${e(group.heading)}</h4>${caseButtons(group.items)}</section>`).join(""):caseButtons(visible);
+    list.querySelector("[aria-current=true]")?.scrollIntoView({block:"nearest"})};
   const table=(caption,head,rows)=>`<table class="fhir-table"><caption>${e(caption)}</caption><thead><tr>${head.map(cell=>`<th>${e(cell)}</th>`).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table>`;
   const summaryHtml=loaded=>{const summary=X.caseSummary(loaded);return`<section><h4>${e(L.facts)}</h4><p class="fhir-note">${e(L.datesNote)}</p><dl class="fhir-facts"><div><dt>Patient birth date</dt><dd>${e(dash(summary.birthDate))}</dd></div></dl>${table("Encounters",["Encounter","Type","Class","Status","Start (as written)","End (as written)","Calendar days, start date to end date"],summary.encounters.map(encounter=>`<tr><td><button type="button" class="fhir-link" data-fhir-resource="${e(`Encounter/${encounter.id}`)}">${e(encounter.id.slice(0,8))}</button></td><td>${e(dash(encounter.type))}</td><td>${e(dash(encounter.class))}</td><td>${e(dash(encounter.status))}</td><td>${e(dash(encounter.start))}</td><td>${e(dash(encounter.end))}</td><td>${e(dash(encounter.days))}</td></tr>`))}${table("Resources in this case (the expected MeasureReport is not counted)",["Type","Count"],summary.typeCounts.map(([type,n])=>`<tr><td>${e(type)}</td><td>${e(n)}</td></tr>`))}</section>`};
   const inventoryHtml=loaded=>`<div class="fhir-inventory">${X.resourceInventory(loaded).map(group=>`<section><h4>${e(group.type)} <small>${e(group.entries.length)}</small></h4><ul>${group.entries.map(item=>`<li><button type="button" class="fhir-link" data-fhir-resource="${e(item.key)}"><strong>${e(item.key)}</strong><small>${e(item.headline||item.file)}</small></button></li>`).join("")}</ul></section>`).join("")}</div>`;
@@ -3004,8 +3049,8 @@ function openFhirDataView(objectId,options={}){
     const tabs=[["summary",L.tabSummary],["resources",L.tabResources],["detail",L.tabDetail]];
     const headline=X.caseHeadline(selected),facts=X.caseFacts(loaded,lists),why=X.caseWhy(whyData,selected,loaded);
     const short=key=>`${key.split("/")[0]}/${key.split("/")[1].slice(0,8)}`;
-    const whyHtml=why?`<details class="fhir-why"${state.whyOpen?" open":""}><summary>${e(L.whyTitle)}</summary><section aria-label="${e(L.whyTitle)}">${why.noStay?`<p class="fhir-why-no-stay">${e(why.noStay)}</p>`:""}${why.intro?`<p class="fhir-why-intro">${e(why.intro)}</p>`:""}${why.stays.map(stay=>`<div class="fhir-why-stay" role="group" aria-label="${e(stay.heading)}"><p class="fhir-why-head"><strong>${e(stay.heading)}</strong> <button type="button" class="fhir-source-link" data-fhir-resource="${e(stay.stay)}" aria-label="${e(`Open ${stay.stay}`)}">${e(short(stay.stay))}</button></p><p class="fhir-why-result">${e(stay.result)}</p>${stay.lines.map(line=>`<p class="fhir-why-line">${e(line.text)}</p>${line.reasons.length?`<ul>${line.reasons.map(reason=>`<li>${e(reason.text)}${reason.cite?` <cite>${e(reason.cite)}</cite>`:""}</li>`).join("")}</ul>`:""}`).join("")}</div>`).join("")}${why.answerKey?`<p class="fhir-why-answer-key">${e(why.answerKey)}</p>`:""}${why.known?`<p class="fhir-why-known"><span>${e(why.known.label)}</span> \u201c${e(why.known.text)}\u201d <cite>${e(why.known.source)}</cite></p>`:""}${why.footer?`<p class="fhir-why-footer">${e(why.footer)}</p>`:""}</section></details>`:"";
-    const factsHtml=facts.length?`<section class="fhir-case-facts" aria-label="${e(L.factsTitle)}"><h4>${e(L.factsTitle)}</h4><ul>${facts.map(fact=>`<li><span class="fhir-fact-label">${e(fact.label)}:</span> ${e(fact.text)} ${fact.sources.map(source=>`<button type="button" class="fhir-source-link" data-fhir-resource="${e(source)}" aria-label="${e(`Open ${source}`)}">${e(`${source.split("/")[0]}/${source.split("/")[1].slice(0,8)}`)}</button>`).join(" ")}</li>`).join("")}</ul></section>`:"";
+    const whyHtml=why?`<details class="fhir-why"${state.whyOpen?" open":""}><summary>${e(L.whyTitle)}</summary><section aria-label="${e(L.whyTitle)}">${why.noStay?`<p class="fhir-why-no-stay">${e(why.noStay)}</p>`:""}${why.intro?`<p class="fhir-why-intro">${e(why.intro)}</p>`:""}${why.stays.map(stay=>`<div class="fhir-why-stay" role="group" aria-label="${e(stay.heading)}"><p class="fhir-why-head"><strong>${e(stay.heading)}</strong> <button type="button" class="fhir-source-link" data-fhir-resource="${e(stay.stay)}" aria-label="${e(`Open ${stay.stay}`)}">${e(short(stay.stay))}</button></p><p class="fhir-why-result">${e(stay.result)}</p>${stay.lines.map((line,index)=>line.all?(id=>`<p class="fhir-why-line">${e(line.all.before)}<button type="button" class="fhir-why-all" data-fhir-why-all aria-expanded="false" aria-controls="${id}">${e(line.all.label)}</button>${e(line.all.after)}</p><ul id="${id}" class="fhir-why-all-list" hidden>${line.all.items.map(item=>`<li>${e(item.text)}${item.cite?` <cite>${e(item.cite)}</cite>`:""}</li>`).join("")}</ul>`)(`fhir-why-${stay.stay.replace(/\W/g,"-")}-${index}`):`<p class="fhir-why-line">${e(line.text)}</p>${line.reasons.length?`<ul>${line.reasons.map(reason=>`<li>${e(reason.text)}${reason.cite?` <cite>${e(reason.cite)}</cite>`:""}</li>`).join("")}</ul>`:""}`).join("")}</div>`).join("")}${why.answerKey?`<p class="fhir-why-answer-key">${e(why.answerKey)}</p>`:""}${why.known?`<p class="fhir-why-known"><span>${e(why.known.label)}</span> \u201c${e(why.known.text)}\u201d <cite>${e(why.known.source)}</cite></p>`:""}${why.footer?`<p class="fhir-why-footer">${e(why.footer)}</p>`:""}</section></details>`:"";
+    const factsHtml=facts.length?`<section class="fhir-case-facts" aria-label="${e(L.factsTitle)}"><h4>${e(L.factsTitle)}</h4><ul>${facts.map(fact=>`<li><span class="fhir-fact-label">${e(fact.label)}:</span> ${e(fact.text)} ${fact.tail?`<span class="fhir-fact-tail">· ${e(fact.tail)}</span> `:""}${fact.sources.map(source=>`<button type="button" class="fhir-source-link" data-fhir-resource="${e(source)}" aria-label="${e(`Open ${source}`)}">${e(`${source.split("/")[0]}/${source.split("/")[1].slice(0,8)}`)}</button>`).join(" ")}</li>`).join("")}</ul></section>`:"";
     main.innerHTML=`<header class="fhir-case-header">${headline?`<h3 class="fhir-headline">${e(headline)}</h3>`:`<h3>${e(X.caseLabel(selected))}</h3>`}<p class="fhir-case-code">${headline?`${e(X.caseLabel(selected))} · `:""}<code>${e(selected.id)}</code></p></header><section class="fhir-case-top" aria-label="This test patient">${expected?.description?`<p class="fhir-description-line"><span>${e(L.descriptionLine)}</span> ${e(expected.description)}</p>`:""}<p class="fhir-records-line">${e(L.recordsLine)}</p></section>${factsHtml}${whyHtml}${expected?`<details class="fhir-expected"><summary>${e(L.showCounts)}</summary><section aria-label="Expected test result"><h4>${e(L.expected)}</h4><dl>${expected.populations.map(population=>`<div><dt>${e(population.label)}</dt><dd>${e(dash(population.count))}</dd></div>`).join("")}</dl>${selected.outcome?`<p class="fhir-outcome"><strong>${e(L.outcome)}:</strong> ${e(selected.outcome.text)}</p>`:""}<p>${e(L.expectedNote)} Measurement period ${e(dash(expected.period.start))} to ${e(dash(expected.period.end))}. File: <code>${e(expected.file)}</code></p></section></details>`:""}<details class="fhir-records"${state.recordsOpen?" open":""}><summary>${e(L.showRecords)} (${e(loaded.resources.length)})</summary><div class="fhir-tabs" role="tablist" aria-label="Case views">${tabs.map(([id,label])=>`<button type="button" role="tab" data-fhir-tab="${id}" aria-selected="${state.tab===id}"${id==="detail"&&!entry?" disabled":""}>${e(label)}</button>`).join("")}</div><div class="fhir-tab-panel" role="tabpanel">${state.tab==="summary"?summaryHtml(loaded):state.tab==="resources"?inventoryHtml(loaded):detailHtml(loaded,entry)}</div></details>`;
     main.scrollTop=0};
   const close=()=>{document.removeEventListener("keydown",escape);backdrop.remove()},escape=event=>{if(event.key==="Escape")close()};
@@ -3013,13 +3058,14 @@ function openFhirDataView(objectId,options={}){
   // Opened from the Story: back to the Story, or to the list it came from, where the reader was.
   backdrop.querySelector("[data-fhir-back]")?.addEventListener("click",()=>{close();openKoStoryView(objectId,options.back)});
   backdrop.querySelector(".fhir-case-picker input").addEventListener("input",event=>{state.query=event.target.value;renderList()});
+  backdrop.addEventListener("click",event=>{const whyAll=event.target.closest("[data-fhir-why-all]");if(whyAll){const open=whyAll.getAttribute("aria-expanded")!=="true",listEl=backdrop.querySelector(`#${CSS.escape(whyAll.getAttribute("aria-controls"))}`);whyAll.setAttribute("aria-expanded",String(open));if(listEl)listEl.hidden=!open;return}});
   backdrop.addEventListener("click",event=>{const caseButton=event.target.closest("[data-fhir-case]"),tabButton=event.target.closest("[data-fhir-tab]"),resourceButton=event.target.closest("[data-fhir-resource]");
     if(caseButton){state.caseId=caseButton.dataset.fhirCase;state.tab="summary";state.resourceKey=null;state.recordsOpen=false;state.whyOpen=true;renderList();renderMain()}
     else if(tabButton&&!tabButton.disabled){state.tab=tabButton.dataset.fhirTab;renderMain()}
     else if(resourceButton){state.resourceKey=resourceButton.dataset.fhirResource;state.tab="detail";state.recordsOpen=true;renderMain()}});
   backdrop.addEventListener("toggle",event=>{if(event.target.matches?.(".fhir-records"))state.recordsOpen=event.target.open;if(event.target.matches?.(".fhir-why"))state.whyOpen=event.target.open},true);
-  document.addEventListener("keydown",escape);renderList();renderMain();document.body.append(backdrop);backdrop.querySelector("header button").focus()}
-document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary.has-fhir-data,.ko-object-shade>summary.has-config{display:flex;flex-wrap:wrap;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-fhir-data::before,.ko-object-shade>summary.has-config::before{flex:0 0 12px}.ko-object-shade>summary.has-fhir-data strong,.ko-object-shade>summary.has-config strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic,.ko-object-shade>summary.has-config .ko-shade-graphic{width:auto;min-width:44px}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic:first-of-type,.ko-object-shade>summary.has-config .ko-shade-graphic:first-of-type{margin-left:auto}.fhir-data-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.fhir-case-picker{min-height:0;display:flex;flex-direction:column;gap:6px;padding:12px;border-right:1px solid #d2d2d7;background:#fafafa}.fhir-case-picker input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.fhir-case-count{margin:0;color:#6e6e73;font-size:11px}.fhir-case-picker nav{flex:1;min-height:0;overflow:auto}.fhir-case-picker ul{margin:0;padding:0;list-style:none}.fhir-case-picker li button{width:100%;display:flex;flex-direction:column;gap:2px;padding:7px 8px;border:0;border-radius:7px;background:transparent;color:#1d1d1f;font:inherit;text-align:left;cursor:pointer}.fhir-case-picker li button strong{font-size:12px;font-weight:600}.fhir-case-picker li button small{color:#8e8e93;font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.fhir-case-picker li button:hover{background:#ececf0}.fhir-case-picker li button.active{background:#1d1d1f;color:#fff}.fhir-case-picker li button.active small{color:#d2d2d7}.fhir-case-main{min-height:0;overflow:auto;padding:16px 22px 28px}.fhir-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.fhir-case-header h3{margin:0;font-size:18px;font-weight:650}.fhir-case-header code{color:#6e6e73;font-size:11px}.fhir-expected{margin:12px 0;padding:10px 14px;border:1px dashed #8e8e93;border-radius:10px;background:#fff8e6}.fhir-expected h4{margin:0 0 8px;font-size:12px;font-weight:650}.fhir-expected dl{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}.fhir-expected dl div{display:flex;gap:6px;align-items:baseline}.fhir-expected dt{color:#6e6e73;font-size:12px}.fhir-expected dd{margin:0;font-size:16px;font-weight:700}.fhir-expected p{margin:8px 0 0;color:#6e6e73;font-size:11px}.fhir-expected p.fhir-outcome{color:#1d1d1f;font-size:13px}.fhir-case-picker li button .fhir-case-outcome{color:#3a3a3c;font-size:11px}.fhir-case-picker li button.active .fhir-case-outcome{color:#fff}.fhir-case-picker li button{font-size:12px;line-height:1.35}.fhir-case-top{margin:10px 0 4px}.fhir-case-top p{margin:0 0 6px}.fhir-case-top .fhir-headline{color:#1d1d1f;font-size:18px;font-weight:650;line-height:1.35}.fhir-description-line{color:#1d1d1f;font-size:13px;line-height:1.45;white-space:pre-wrap}.fhir-description-line span{color:#6e6e73;font-weight:600}.fhir-case-top .fhir-records-line{color:#6e6e73;font-size:13px}.fhir-case-facts h4{margin:12px 0 6px;font-size:13px;font-weight:650}.fhir-case-facts ul{margin:0;padding:0;list-style:none}.fhir-case-facts li{padding:4px 0;border-bottom:1px solid #f0f0f3;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.fhir-fact-label{color:#6e6e73;font-weight:600}.fhir-source-link{margin-left:4px;padding:0;border:0;background:none;color:#8e8e93;font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;text-decoration:underline;cursor:pointer}.fhir-expected>summary,.fhir-records>summary{cursor:pointer;font-size:13px;font-weight:650;color:#1d1d1f}.fhir-expected>section{margin-top:8px}.fhir-why{margin:12px 0;padding:10px 14px;border:1px solid #d2d2d7;border-radius:10px;background:#fff}.fhir-why>summary{cursor:pointer;font-size:13px;font-weight:650;color:#1d1d1f}.fhir-why p{margin:6px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.fhir-why-intro,.fhir-why-footer{color:#6e6e73}.fhir-why-stay{margin:8px 0;padding:6px 0 6px 10px;border-left:3px solid #d2d2d7}.fhir-why-stay p{margin:3px 0}.fhir-why-stay ul{margin:2px 0 4px;padding-left:18px;font-size:13px;line-height:1.45}.fhir-why cite{color:#8e8e93;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;overflow-wrap:anywhere}.fhir-why-known span{color:#6e6e73;font-weight:600}.fhir-records{margin:12px 0;padding:10px 14px;border:1px solid #d2d2d7;border-radius:10px;background:#fff}.fhir-prefix-legend{flex:0 1 auto;max-height:45%;overflow:auto;border-top:1px solid #d2d2d7;padding-top:6px;font-size:11px;color:#3a3a3c}.fhir-prefix-legend summary{cursor:pointer;font-size:12px;font-weight:650;color:#1d1d1f}.fhir-prefix-legend p{margin:6px 0;line-height:1.4}.fhir-prefix-legend .fhir-table{font-size:11px}.fhir-prefix-legend h4{margin:8px 0 4px;font-size:11px;font-weight:650}.fhir-prefix-legend blockquote{margin:4px 0 8px;padding-left:8px;border-left:2px solid #c7c7cc}.fhir-prefix-legend blockquote p{margin:0 0 2px}.fhir-prefix-legend cite{color:#6e6e73;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;word-break:break-all}.fhir-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #d2d2d7}.fhir-tabs button{padding:7px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.fhir-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.fhir-tabs button:disabled{color:#aeaeb2;cursor:not-allowed}.fhir-tab-panel h4{margin:14px 0 6px;font-size:13px;font-weight:650}.fhir-description p{margin:0;padding:8px 12px;border-left:3px solid #8e8e93;background:#fff;white-space:pre-wrap}.fhir-note{margin:0 0 8px;color:#6e6e73;font-size:11px}.fhir-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 10px}.fhir-facts div{display:contents}.fhir-facts dt{color:#6e6e73;font-size:12px}.fhir-facts dd{margin:0;font-size:12px}.fhir-table{width:100%;margin:6px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.fhir-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.fhir-table th,.fhir-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:break-word}.fhir-table th{background:#f2f2f7;font-weight:600}.fhir-link{padding:0;border:0;background:none;color:#0057b8;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.fhir-inventory section h4 small{color:#8e8e93;font-weight:500}.fhir-inventory ul{margin:0;padding:0;list-style:none}.fhir-inventory li .fhir-link{display:flex;flex-direction:column;gap:1px;padding:4px 0;text-decoration:none}.fhir-inventory li .fhir-link strong{font-size:12px;text-decoration:underline;overflow-wrap:anywhere}.fhir-inventory li .fhir-link small{color:#3a3a3c;font-size:11px}.fhir-detail header h4{margin:0;overflow-wrap:anywhere}.fhir-detail header small{color:#6e6e73;font-size:11px}.fhir-raw summary{cursor:pointer;font-size:12px;font-weight:650}.fhir-raw pre{max-height:420px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:8px;background:#1d1d1f;color:#f5f5f7;font-size:11px}@media(max-width:780px){.fhir-data-body{grid-template-columns:1fr;grid-template-rows:minmax(180px,38%) minmax(0,1fr)}.fhir-case-picker{border-right:0;border-bottom:1px solid #d2d2d7}}</style>`);
+  document.addEventListener("keydown",escape);renderList();renderMain();document.body.append(backdrop);list.querySelector("[aria-current=true]")?.scrollIntoView({block:"nearest"});backdrop.querySelector("header button").focus()}
+document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary.has-fhir-data,.ko-object-shade>summary.has-config{display:flex;flex-wrap:wrap;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-fhir-data::before,.ko-object-shade>summary.has-config::before{flex:0 0 12px}.ko-object-shade>summary.has-fhir-data strong,.ko-object-shade>summary.has-config strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic,.ko-object-shade>summary.has-config .ko-shade-graphic{width:auto;min-width:44px}.ko-object-shade>summary.has-fhir-data .ko-shade-graphic:first-of-type,.ko-object-shade>summary.has-config .ko-shade-graphic:first-of-type{margin-left:auto}.fhir-data-body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(240px,320px) minmax(0,1fr)}.fhir-case-picker{min-height:0;display:flex;flex-direction:column;gap:6px;padding:12px;border-right:1px solid #d2d2d7;background:#fafafa}.fhir-case-picker input{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #c7c7cc;border-radius:8px;font:inherit;font-size:13px;background:#fff}.fhir-case-count{margin:0;color:#6e6e73;font-size:11px}.fhir-case-legend{margin:0;color:#6e6e73;font-size:11px;line-height:1.4}.fhir-case-group>h4{margin:10px 8px 2px;color:#1d1d1f;font-size:12px;font-weight:650;line-height:1.35}.fhir-case-group:first-child>h4{margin-top:2px}.fhir-fact-tail{color:#8e8e93;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;overflow-wrap:anywhere}.fhir-why-all{padding:0;border:0;background:none;color:#0058b0;font:inherit;text-decoration:underline;cursor:pointer}.fhir-why-all::after{content:"\\00a0▶" / "";display:inline-block;font-size:9px;vertical-align:1px;text-decoration:none}.fhir-why-all[aria-expanded="true"]::after{content:"\\00a0▼" / ""}.fhir-why-all:focus-visible{border-radius:2px;outline:2px solid #636366;outline-offset:2px}.fhir-why-stay ul.fhir-why-all-list{margin:2px 0 6px}.fhir-case-picker nav{flex:1;min-height:0;overflow:auto}.fhir-case-picker ul{margin:0;padding:0;list-style:none}.fhir-case-picker li button{width:100%;display:flex;flex-direction:column;gap:2px;padding:7px 8px;border:0;border-radius:7px;background:transparent;color:#1d1d1f;font:inherit;text-align:left;cursor:pointer}.fhir-case-picker li button strong{font-size:12px;font-weight:600}.fhir-case-picker li button small{color:#8e8e93;font-size:10px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}.fhir-case-picker li button:hover{background:#ececf0}.fhir-case-picker li button.active{background:#1d1d1f;color:#fff}.fhir-case-picker li button.active small{color:#d2d2d7}.fhir-case-main{min-height:0;overflow:auto;padding:16px 22px 28px}.fhir-case-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}.fhir-case-header h3{margin:0;font-size:18px;font-weight:650}.fhir-case-header code{color:#6e6e73;font-size:11px}.fhir-expected{margin:12px 0;padding:10px 14px;border:1px dashed #8e8e93;border-radius:10px;background:#fff8e6}.fhir-expected h4{margin:0 0 8px;font-size:12px;font-weight:650}.fhir-expected dl{display:flex;flex-wrap:wrap;gap:6px 22px;margin:0}.fhir-expected dl div{display:flex;gap:6px;align-items:baseline}.fhir-expected dt{color:#6e6e73;font-size:12px}.fhir-expected dd{margin:0;font-size:16px;font-weight:700}.fhir-expected p{margin:8px 0 0;color:#6e6e73;font-size:11px}.fhir-expected p.fhir-outcome{color:#1d1d1f;font-size:13px}.fhir-case-picker li button .fhir-case-outcome{color:#3a3a3c;font-size:11px}.fhir-case-picker li button.active .fhir-case-outcome{color:#fff}.fhir-case-picker li button{font-size:12px;line-height:1.35;overflow-wrap:anywhere}.fhir-case-top{margin:10px 0 4px}.fhir-case-top p{margin:0 0 6px}.fhir-case-top .fhir-headline{color:#1d1d1f;font-size:18px;font-weight:650;line-height:1.35}.fhir-description-line{color:#1d1d1f;font-size:13px;line-height:1.45;white-space:pre-wrap}.fhir-description-line span{color:#6e6e73;font-weight:600}.fhir-case-top .fhir-records-line{color:#6e6e73;font-size:13px}.fhir-case-facts h4{margin:12px 0 6px;font-size:13px;font-weight:650}.fhir-case-facts ul{margin:0;padding:0;list-style:none}.fhir-case-facts li{padding:4px 0;border-bottom:1px solid #f0f0f3;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.fhir-fact-label{color:#6e6e73;font-weight:600}.fhir-source-link{margin-left:4px;padding:0;border:0;background:none;color:#8e8e93;font:inherit;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;text-decoration:underline;cursor:pointer}.fhir-expected>summary,.fhir-records>summary{cursor:pointer;font-size:13px;font-weight:650;color:#1d1d1f}.fhir-expected>section{margin-top:8px}.fhir-why{margin:12px 0;padding:10px 14px;border:1px solid #d2d2d7;border-radius:10px;background:#fff}.fhir-why>summary{cursor:pointer;font-size:13px;font-weight:650;color:#1d1d1f}.fhir-why p{margin:6px 0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.fhir-why-intro,.fhir-why-footer{color:#6e6e73}.fhir-why-stay{margin:8px 0;padding:6px 0 6px 10px;border-left:3px solid #d2d2d7}.fhir-why-stay p{margin:3px 0}.fhir-why-stay ul{margin:2px 0 4px;padding-left:18px;font-size:13px;line-height:1.45}.fhir-why cite{color:#8e8e93;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;overflow-wrap:anywhere}.fhir-why-known span{color:#6e6e73;font-weight:600}.fhir-records{margin:12px 0;padding:10px 14px;border:1px solid #d2d2d7;border-radius:10px;background:#fff}.fhir-tabs{display:flex;gap:6px;margin:6px 0 10px;border-bottom:1px solid #d2d2d7}.fhir-tabs button{padding:7px 12px;border:0;border-bottom:2px solid transparent;background:none;color:#3a3a3c;font:inherit;font-size:13px;cursor:pointer}.fhir-tabs button[aria-selected="true"]{border-bottom-color:#1d1d1f;color:#1d1d1f;font-weight:650}.fhir-tabs button:disabled{color:#aeaeb2;cursor:not-allowed}.fhir-tab-panel h4{margin:14px 0 6px;font-size:13px;font-weight:650}.fhir-description p{margin:0;padding:8px 12px;border-left:3px solid #8e8e93;background:#fff;white-space:pre-wrap}.fhir-note{margin:0 0 8px;color:#6e6e73;font-size:11px}.fhir-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:0 0 10px}.fhir-facts div{display:contents}.fhir-facts dt{color:#6e6e73;font-size:12px}.fhir-facts dd{margin:0;font-size:12px}.fhir-table{width:100%;margin:6px 0 14px;border-collapse:collapse;font-size:12px;background:#fff}.fhir-table caption{padding:4px 0;color:#3a3a3c;font-weight:650;text-align:left}.fhir-table th,.fhir-table td{padding:5px 8px;border:1px solid #e5e5ea;text-align:left;vertical-align:top;overflow-wrap:anywhere}.fhir-table th{background:#f2f2f7;font-weight:600}.fhir-link{padding:0;border:0;background:none;color:#0057b8;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.fhir-inventory section h4 small{color:#8e8e93;font-weight:500}.fhir-inventory ul{margin:0;padding:0;list-style:none}.fhir-inventory li .fhir-link{display:flex;flex-direction:column;gap:1px;padding:4px 0;text-decoration:none}.fhir-inventory li .fhir-link strong{font-size:12px;text-decoration:underline;overflow-wrap:anywhere}.fhir-inventory li .fhir-link small{color:#3a3a3c;font-size:11px}.fhir-detail header h4{margin:0;overflow-wrap:anywhere}.fhir-detail header small{color:#6e6e73;font-size:11px}.fhir-raw summary{cursor:pointer;font-size:12px;font-weight:650}.fhir-raw pre{max-height:420px;overflow:auto;margin:6px 0 0;padding:10px;border-radius:8px;background:#1d1d1f;color:#f5f5f7;font-size:11px}@media(max-width:780px){.fhir-data-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(180px,38%) minmax(0,1fr)}.fhir-case-picker{border-right:0;border-bottom:1px solid #d2d2d7}}</style>`);
 /* FHIR_DATA_VIEW_END */
 /* KO_CONFIG_VIEW_START: read-only evaluation-configuration panel (standalone edition). Logic and wording come from KoConfigExplorer (synced from app/ko-config-explorer.js); every value is escaped. No control selects, uploads, imports or compares full VSAC expansions. */
 function hasConfigPanelStandalone(objectId){const cache=hasConfigPanelStandalone.cache||(hasConfigPanelStandalone.cache=new Map());if(!cache.has(objectId))cache.set(objectId,KoConfigExplorer.hasEvaluationConfig(filesForObject(objectId),path=>overrides[key(objectId,path)]));return cache.get(objectId)===true}

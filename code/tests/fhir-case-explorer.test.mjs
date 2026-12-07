@@ -86,42 +86,34 @@ test("expected outcome: per hospital stay, computed only from the expected count
   for (const bad of [counts(1, 1, 0, null), counts(1, 1, 0, 1.5), counts(1, 1, 0, -1), counts(0, 1, 0, 0), counts(2, 1, 0, 1), counts(1, 1, 1, 1), []]) assert.equal(X.expectedOutcome(bad), null);
 });
 
-const notebook = ["# Notebook", "", "**One part is my judgment, not CMS's data:** which part. CMS's files only give the series (for example \"NUMERPass\"), which says which population a case is about but not which part of it.", "", "\"In\" means the case expects the stay to be counted in that population, \"out\" means it expects it not to be. Having both shows the rule is tested from both sides."].join("\n");
 const item = (title, populations) => ({ id: title, number: 1, title, description: "", resourceCount: 1, populations, outcome: X.expectedOutcome(populations) });
 
-test("title prefixes: the legend appears only when every case's prefix agrees with its counts and the KO's lines can be quoted", () => {
+test("title prefixes: each must agree with its case's own expected counts (the data check behind the grouped list)", () => {
   assert.deepEqual(X.titlePrefix("DENXPass SCIPGenSurgRank1Pro"), { prefix: "DENXPass", code: "denominator-exclusion", pass: true });
   assert.deepEqual(X.titlePrefix("IPFail Age"), { prefix: "IPFail", code: "initial-population", pass: false });
   assert.equal(X.titlePrefix("IPPassed"), null);
   assert.equal(X.titlePrefix("Something else"), null);
   const good = [item("IPPass A", counts(1, 1, 0, 0)), item("IPFail B", counts(0, 0, 0, 0)), item("DENEXPass C", counts(1, 1, 1, 0)), item("DENEXFail D", counts(1, 1, 0, 0)), item("NUMERPass E", counts(2, 2, 1, 1)), item("NUMERFail F", counts(1, 1, 0, 0))];
-  const legend = X.prefixLegend(good, notebook);
-  assert.deepEqual(legend.rows.map((row) => [row.prefix, row.label, row.cases]), [["IPPass", "Initial Population", 1], ["IPFail", "Initial Population", 1], ["DENEXPass", "Denominator Exclusions", 1], ["DENEXFail", "Denominator Exclusions", 1], ["NUMERPass", "Numerator", 1], ["NUMERFail", "Numerator", 1]]);
-  assert.deepEqual(legend.quotes, [
-    { text: "CMS's files only give the series (for example \"NUMERPass\"), which says which population a case is about but not which part of it.", cite: `${X.PREFIX_NOTEBOOK}:3` },
-    { text: "\"In\" means the case expects the stay to be counted in that population, \"out\" means it expects it not to be. Having both shows the rule is tested from both sides.", cite: `${X.PREFIX_NOTEBOOK}:5` },
-  ]);
-  // Any disagreement, unknown prefix, missing count or missing KO wording hides the legend.
-  assert.equal(X.prefixLegend([...good, item("NUMERPass G", counts(1, 1, 0, 0))], notebook), null);
-  assert.equal(X.prefixLegend([...good, item("IPFail H", counts(1, 1, 0, 0))], notebook), null);
-  assert.equal(X.prefixLegend([...good, item("Other I", counts(1, 1, 0, 0))], notebook), null);
-  assert.equal(X.prefixLegend([...good, item("NUMERPass J", counts(1, 1, 0, null))], notebook), null);
-  assert.equal(X.prefixLegend(good, notebook.replace("which says which population a case is about", "which says something")), null);
-  assert.equal(X.prefixLegend(good, notebook.replace("\"In\" means", "In means")), null);
-  assert.equal(X.prefixLegend(good, undefined), null);
-  assert.equal(X.prefixLegend([], notebook), null);
-  assert.match(X.FHIR_DATA_LABELS.legendIntro, /names the population a case tests/);
-  assert.match(X.FHIR_DATA_LABELS.legendIntro, /“Pass” does not mean the care standard was met\./);
+  assert.deepEqual(X.prefixDisagreements(good), []);
+  // Every kind of disagreement is reported, by case, with why.
+  assert.deepEqual(X.prefixDisagreements([...good, item("NUMERPass G", counts(1, 1, 0, 0))]), [{ id: "NUMERPass G", title: "NUMERPass G", why: "NUMERPass but numerator counts 0" }]);
+  assert.deepEqual(X.prefixDisagreements([item("IPFail H", counts(1, 1, 0, 0))]), [{ id: "IPFail H", title: "IPFail H", why: "IPFail but initial-population counts 1" }]);
+  assert.deepEqual(X.prefixDisagreements([item("Other I", counts(1, 1, 0, 0))]), [{ id: "Other I", title: "Other I", why: "no known prefix" }]);
+  assert.deepEqual(X.prefixDisagreements([item("NUMERPass J", counts(1, 1, 0, null))]), [{ id: "NUMERPass J", title: "NUMERPass J", why: "no numerator count" }]);
+  // The legend that used to explain prefixes is gone; the grouped list explains them in one line.
+  for (const gone of ["prefixLegend", "PREFIX_NOTEBOOK"]) assert.equal(gone in X, false, gone);
+  for (const gone of ["legendTitle", "legendIntro", "legendCheck", "legendPrefix", "legendPopulation", "legendCases", "legendQuotes"]) assert.equal(gone in X.FHIR_DATA_LABELS, false, gone);
+  assert.equal(X.FHIR_DATA_LABELS.descriptionLine, "CMS's description:");
 });
 
 test("the standalone FHIR view inserts outcomes and legend values only through escapeHtml", () => {
   const view = read("outputs/Knowledge-Object-Workbench.html").match(/\/\* FHIR_DATA_VIEW_START[\s\S]*?\/\* FHIR_DATA_VIEW_END \*\//)[0];
   // Function results: always inside e(...), never inserted bare.
-  for (const call of ["X.caseListLine(item)", "headline", "fact.label", "fact.text", "expected.description", "L.descriptionLine", "L.recordsLine", "L.factsTitle", "L.showCounts", "L.showRecords", "L.whyTitle", "why.noStay", "why.intro", "stay.heading", "stay.result", "line.text", "reason.text", "reason.cite", "why.answerKey", "why.known.label", "why.known.text", "why.known.source", "why.footer"]) {
+  for (const call of ["X.caseListLine(item)", "headline", "fact.label", "fact.text", "fact.tail", "expected.description", "L.descriptionLine", "L.recordsLine", "L.factsTitle", "L.showCounts", "L.showRecords", "L.whyTitle", "why.noStay", "why.intro", "stay.heading", "stay.result", "line.text", "reason.text", "reason.cite", "line.all.before", "line.all.label", "line.all.after", "group.heading", "KoStory.STORY_LABELS.legendShort", "why.answerKey", "why.known.label", "why.known.text", "why.known.source", "why.footer"]) {
     assert.ok(view.includes(`\${e(${call})}`), `${call} is shown escaped`);
     assert.ok(!view.includes(`\${${call}}`), `${call} is never shown unescaped`);
   }
-  for (const value of ["selected.outcome.text", "L.outcome", "L.legendTitle", "L.legendIntro", "L.legendPrefix", "L.legendPopulation", "L.legendCases", "L.legendCheck", "L.legendQuotes", "row.prefix", "row.label", "row.cases", "item.text", "item.cite"]) {
+  for (const value of ["selected.outcome.text", "L.outcome", "item.text", "item.cite"]) {
     const uses = [...view.matchAll(new RegExp(`\\$\\{([^{}\`]*\\b${value.replace(/\./g, "\\.")}\\b[^{}\`]*)\\}`, "g"))].map((match) => match[1]);
     assert.ok(uses.length, `${value} is shown`);
     for (const use of uses) assert.equal(use, `e(${value})`, `${value} is escaped`);
@@ -145,7 +137,7 @@ test("headline: one sentence from the answer key's counts, in the Story's words"
   assert.equal(X.caseListLine({ number: 5, outcome: null, title: "IPPass X" }), "5 · no answer key · IPPass X");
 });
 
-test("facts: only what the resources hold, each naming its records; unnamed codes are named from the code lists and labelled", () => {
+test("facts: only what the resources hold, each naming its records; a coded fact leads with its code lists' names, its codes in a grey tail", () => {
   const patient = { resourceType: "Patient", id: "p", birthDate: "1975-01-02" };
   const stay = (id, start, end) => ({ resourceType: "Encounter", id, class: { code: "IMP", display: "inpatient encounter" }, period: { start, end } });
   const loaded = caseOf([
@@ -157,18 +149,35 @@ test("facts: only what the resources hold, each naming its records; unnamed code
     { resourceType: "MedicationAdministration", id: "m2", status: "not-done", medicationCodeableConcept: { coding: [{ system: "http://www.nlm.nih.gov/research/umls/rxnorm", code: "999" }] }, statusReason: [{ coding: [{ code: "r", display: "Refused" }] }] },
     { resourceType: "ServiceRequest", id: "s1", doNotPerform: true, code: { coding: [{ code: "d", display: "Foot pump" }] }, extension: [{ url: "http://x/qicore-doNotPerformReason", valueCodeableConcept: { coding: [{ code: "r", display: "Refused" }] } }] },
     { resourceType: "Observation", id: "o1", code: { coding: [{ system: "http://loinc.org", code: "34714-6" }] }, valueQuantity: { value: 3, unit: "{INR}" }, effectiveDateTime: "2026-11-01T09:00:00Z" },
+    // A real unit is kept; the file's display moves to the tail when a code list name leads.
+    { resourceType: "Observation", id: "o2", code: { coding: [{ system: "http://loinc.org", code: "2160-0", display: "Creatinine [Mass/volume]" }] }, valueQuantity: { value: 1.2, unit: "mg/dL" } },
+    // Several codes: every list that holds one leads (each once); a code in no list is marked in the tail.
+    { resourceType: "Condition", id: "c2", code: { coding: [
+      { system: "http://hl7.org/fhir/sid/icd-10-cm", code: "I48.0", display: "Paroxysmal atrial fibrillation" },
+      { system: "http://snomed.info/sct", code: "5370000" },
+      { system: "http://hl7.org/fhir/sid/icd-9-cm", code: "427.31" },
+    ] }, onsetDateTime: "2026-10-09T08:00:00Z" },
   ]);
-  const lists = listsOf([["http://www.nlm.nih.gov/research/umls/rxnorm|200", ["Heparin"]], ["http://loinc.org|34714-6", ["INR"]]]);
-  assert.deepEqual(X.caseFacts(loaded, lists).map(({ label, text, sources }) => [label, text, sources]), [
-    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)", ["Patient/p", "Encounter/e1", "Encounter/e2"]],
-    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days", ["Encounter/e1"]],
-    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", ["Encounter/e2"]],
-    ["Other visit", "emergency, 2026-03-31", ["Encounter/ed"]],
-    ["Main diagnosis", "Stroke", ["Condition/c1"]],
-    ["Medicine given", "200 (RxNorm) · in code list: Heparin, 2026-11-01", ["MedicationAdministration/m1"]],
-    ["Medicine not given", "999 (RxNorm) · not in the included code lists; reason: Refused", ["MedicationAdministration/m2"]],
-    ["Ordered not to be done", "Foot pump; reason: Refused", ["ServiceRequest/s1"]],
-    ["Test", "34714-6 (LOINC) · in code list: INR; result: 3 {INR}, 2026-11-01", ["Observation/o1"]],
+  const lists = listsOf([
+    ["http://www.nlm.nih.gov/research/umls/rxnorm|200", ["Heparin"]], ["http://loinc.org|34714-6", ["INR"]], ["http://loinc.org|2160-0", ["Creatinine"]],
+    ["http://hl7.org/fhir/sid/icd-10-cm|I48.0", ["Atrial Fibrillation or Flutter"]], ["http://snomed.info/sct|5370000", ["Atrial Fibrillation or Flutter", "Heart Rhythm"]],
+  ]);
+  assert.deepEqual(X.caseFacts(loaded, lists).map(({ label, text, tail, sources }) => [label, text, tail, sources]), [
+    ["Age at admission", "51 at admission on 2026-04-01 and 2026-11-01 (born 1975-01-02)", null, ["Patient/p", "Encounter/e1", "Encounter/e2"]],
+    ["Hospital stay in the records", "2026-04-01 to 2026-04-05, 4 calendar days", null, ["Encounter/e1"]],
+    ["Hospital stay in the records", "2026-11-01 to 2026-11-26, 25 calendar days", null, ["Encounter/e2"]],
+    ["Other visit", "emergency, 2026-03-31", null, ["Encounter/ed"]],
+    // In no list, with a display: the display leads.
+    ["Main diagnosis", "Stroke", "1 (SNOMED CT) not in the included code lists", ["Condition/c1"]],
+    ["Diagnosis", "Atrial Fibrillation or Flutter; Heart Rhythm, on 2026-10-09", "Paroxysmal atrial fibrillation · I48.0 (ICD-10-CM), 5370000 (SNOMED CT) · 427.31 (http://hl7.org/fhir/sid/icd-9-cm) not in the included code lists", ["Condition/c2"]],
+    // In a list, no display: the list's name leads.
+    ["Medicine given", "Heparin, on 2026-11-01", "200 (RxNorm)", ["MedicationAdministration/m1"]],
+    // In no list and no display: it says so.
+    ["Medicine not given", "not in the included code lists; reason: Refused", "999 (RxNorm) · r not in the included code lists", ["MedicationAdministration/m2"]],
+    ["Ordered not to be done", "Foot pump; reason: Refused", "d not in the included code lists · r not in the included code lists", ["ServiceRequest/s1"]],
+    // A curly-brace unit is a label, not a unit: dropped.
+    ["Test", "INR, result 3, on 2026-11-01", "34714-6 (LOINC)", ["Observation/o1"]],
+    ["Test", "Creatinine, result 1.2 mg/dL", "Creatinine [Mass/volume] · 2160-0 (LOINC)", ["Observation/o2"]],
   ]);
 });
 
@@ -179,7 +188,7 @@ test("facts: a missing field leaves its fact out instead of guessing", () => {
     { resourceType: "Encounter", id: "e", class: { code: "IMP" }, period: {} },
     { resourceType: "Condition", id: "c", code: { coding: [{ code: "1", display: "Stroke" }] } },
   ]);
-  assert.deepEqual(X.caseFacts(loaded).map((fact) => [fact.label, fact.text]), [["Diagnosis", "Stroke"]]);
+  assert.deepEqual(X.caseFacts(loaded).map((fact) => [fact.label, fact.text, fact.tail]), [["Diagnosis", "Stroke", "1 not in the included code lists"]]);
   assert.equal(X.ageOn("1975-01-02", "2026-01-01"), 50);
   assert.equal(X.ageOn("1975-01-02", "2026-01-02"), 51);
   assert.equal(X.ageOn("", "2026-01-02"), null);
@@ -210,6 +219,12 @@ test("why it landed here: per stay, the named parts the run reports, in the KO's
   assert.deepEqual(aside.stays[0].lines, [{ text: "Set aside, because:", reasons: [{ text: "The stay was short.", cite: "main:1-2" }, { text: "Comfort", cite: null }] }]);
   const neither = X.caseWhy(whyKo([{ stay: "Encounter/e1", populations: pops(false, false), setAsideBy: [], passedBy: [] }]), whyItem(counts(1, 1, 1, 0)), encounter);
   assert.deepEqual(neither.stays[0].lines.map((line) => line.text), ["Set aside? No: none of the 2 reasons applied.", "Passed? No: none of the 1 ways to pass applied."]);
+  // "2 reasons" opens the run's own parts in the KO's plain words, so the count and the list agree; a part without a plain line keeps its name.
+  assert.deepEqual(neither.stays[0].lines.map((line) => line.all), [
+    { before: "Set aside? No: none of the ", label: "2 reasons", after: " applied.", items: [{ text: "The stay was short.", cite: "main:1-2" }, { text: "Comfort", cite: null }] },
+    { before: "Passed? No: none of the ", label: "1 ways to pass", after: " applied.", items: [{ text: "Medicine was given.", cite: "main:3" }] },
+  ]);
+  for (const line of neither.stays[0].lines) assert.equal(`${line.all.before}${line.all.label}${line.all.after}`, line.text);
   assert.equal(neither.answerKey, "This run differs from CMS's answer key, which says it was set aside.");
   assert.deepEqual(neither.known, { label: "Known difference, declared by this knowledge object:", text: "A declared reason.", source: "src/cli/known.json:7" });
   const none = X.caseWhy(whyKo([]), whyItem(counts(0, 0, 0, 0)), encounter);
