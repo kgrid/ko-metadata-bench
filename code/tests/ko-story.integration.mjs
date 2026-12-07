@@ -85,10 +85,10 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(text.rules, "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.");
     assert.equal(text.runLine, "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.");
     assert.deepEqual(text.answer, {
-      text: "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%.",
+      text: "CMS's answer key, on test patients: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%.",
       link: "Why one differs",
     });
-    assert.equal(text.footer, "These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
+    assert.equal(text.footer, "These test patients come with the measure, built to check its rules. 70% describes test patients, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
   });
 
   test(`${name}: our recorded run matches 139 of the 140 cases and gives 77 of 111`, () => {
@@ -132,6 +132,53 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     const item = lists.notMet.cases.find((entry) => entry.label.startsWith("#114 "));
     assert.equal(item.label, "#114 · NUMERFail INR30");
     assert.equal(item.description, ">18, LOS<120 day.Lab INR=3.0", "the description FHIR DATA shows, as written");
+  });
+
+  test(`${name}: the 110 list is every checked stay (passed and did not pass), from the MeasureReports read directly`, () => {
+    const model = X.buildStoryModel(paths, readFile);
+    const checked = new Map();
+    for (const path of paths.filter((item) => /^test\/cases\/[^/]+\/MeasureReport-[^/]+\.json$/.test(item))) {
+      const report = JSON.parse(readFile(path));
+      const count = (code) => report.group[0].population.find((item) => item.code.coding[0].code === code).count;
+      const stays = count("denominator") - count("denominator-exclusion");
+      if (stays > 0) checked.set(path.split("/")[2], stays);
+    }
+    const list = X.storyList(model, "checked");
+    assert.equal([...checked.values()].reduce((total, value) => total + value, 0), 110);
+    assert.equal(list.stays, 110);
+    assert.equal(list.cases.length, checked.size);
+    assert.deepEqual(list.cases.map((item) => item.id).sort(), [...checked.keys()].sort());
+    assert.equal(list.heading, `110 stays checked (${checked.size} test patients)`);
+    assert.equal(list.backLabel, "← Back to 110 stays checked");
+    const result = (number) => list.cases.find((item) => item.label.startsWith(`#${number} `))?.result;
+    assert.equal(result(114), "1 stay, did not pass");
+    assert.equal(result(96), "2 stays: 1 passed, 1 did not pass");
+    assert.equal(result(97), "2 stays: 1 passed, 1 set aside");
+    assert.equal(result(128), undefined, "a set-aside stay is not checked");
+  });
+
+  test(`${name}: the result bar and the card sentence, from the counts; every 70% says "test patients" in the same line`, () => {
+    const model = X.buildStoryModel(paths, readFile);
+    const bar = X.resultBar(model);
+    assert.deepEqual({ stays: bar.stays, excused: bar.excused, checked: bar.checked, met: bar.met, notMet: bar.notMet, patients: bar.patients, rate: bar.rate },
+      { stays: 138, excused: 28, checked: 110, met: 77, notMet: 33, patients: 140, rate: "70%" });
+    assert.equal(bar.top, "138 hospital stays, from 140 test patients");
+    assert.equal(bar.bottom, "110 stays checked");
+    assert.deepEqual([bar.aside, ...bar.bar].map((item) => [item.label, item.name, item.open]), [
+      ["28 set aside", "28 set aside, not checked", "excused"], ["77 passed", "77 passed", "met"], ["33 did not pass", "33 did not pass", "notMet"],
+    ]);
+    assert.deepEqual(bar.fraction, {
+      top: { number: "77", label: "passed", name: "77 passed, above the line", open: "met", openLabel: "Open the list" },
+      bottom: { number: "110", label: "stays checked", name: "110 stays checked, below the line", open: "checked", openLabel: "Open the list" },
+      rate: "= 70%",
+      note: "CMS's answer key, on test patients",
+    });
+    assert.equal(bar.resultLine, "On CMS's 140 test patients: 77 of 110 checked stays passed (70%).");
+    const text = X.storyText(model);
+    const lines = [bar.fraction.note, bar.resultLine, text.answer.text, text.footer, ...text.steps.map((step) => step.number)].flatMap((line) => line.split(/(?<=\.) /));
+    const withRate = lines.filter((line) => line.includes("70%"));
+    assert.ok(withRate.length >= 3);
+    for (const line of withRate.filter((line) => line !== "= 70%")) assert.match(line, /test patients/, line);
   });
 
   test(`${name}: the rationale is the Measure's own, on the line the file holds it`, () => {

@@ -85,7 +85,7 @@ test("one row of steps, each stay counted (a 2-stay case adds 2); 33-style 'did 
   assert.equal(text.moreNotes.excused, null, "no measure-specific note without the wording table");
   assert.equal(text.moreNotes.met, null);
   assert.equal(text.firstLine, null);
-  assert.equal(text.footer, "67% describes the test set, not any hospital.");
+  assert.equal(text.footer, "67% describes test patients, not any hospital.");
 });
 
 test("measure-specific words come only from the wording table, keyed by the Measure's name", () => {
@@ -104,7 +104,7 @@ test("measure-specific words come only from the wording table, keyed by the Meas
   assert.deepEqual(cms108.moreNotes.excused, "1 set aside: stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries.");
   assert.equal(cms108.firstLine, "Test patients, not real care. Click any number to see who's in it.");
   assert.equal(cms108.steps[3].beside.note, undefined, "nothing under 33");
-  assert.equal(cms108.footer, "These test patients come with the measure, built to check its rules. 67% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
+  assert.equal(cms108.footer, "These test patients come with the measure, built to check its rules. 67% describes test patients, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.");
   assert.equal(X.storyText(withMeasureName("SomeOtherMeasure")).question, null);
   assert.equal(X.storyText(withMeasureName("constructor")).question, null, "only the table's own keys count");
 });
@@ -144,6 +144,68 @@ test("each list holds the cases with a stay in that group, per stay, with case n
   assert.equal(X.storyList(model, "nope"), null);
 });
 
+test("the checked list holds passed and did not pass together, per stay", () => {
+  const list = X.storyList(build(), "checked");
+  assert.equal(list.heading, "3 checked (2 test patients)");
+  assert.equal(list.backLabel, "← Back to 3 checked");
+  assert.equal(list.stays, 3);
+  assert.deepEqual(list.cases.map((item) => [item.label, item.result]), [["#11 · NUMERPass one", "1 stay, passed"], ["#12 · NUMERPass two stays", "2 stays: 1 passed, 1 did not pass"]]);
+  assert.deepEqual(X.LISTS, [...X.BUCKETS, "checked"]);
+});
+
+test("the result bar comes from the counts: the bar is the checked stays, set aside apart; the card sentence names test patients", () => {
+  const bar = X.resultBar(build());
+  assert.deepEqual(bar, {
+    stays: 4, excused: 1, checked: 3, met: 2, notMet: 1, patients: 4, rate: "67%",
+    top: "4 counted, from 4 test patients",
+    bottom: "3 checked",
+    aside: { key: "excused", count: 1, label: "1 set aside", name: "1 set aside, not checked", open: "excused", openLabel: "Open the list" },
+    bar: [
+      { key: "met", count: 2, label: "2 passed", name: "2 passed", open: "met", openLabel: "Open the list" },
+      { key: "notMet", count: 1, label: "1 did not pass", name: "1 did not pass", open: "notMet", openLabel: "Open the list" },
+    ],
+    fraction: {
+      top: { number: "2", label: "passed", name: "2 passed, above the line", open: "met", openLabel: "Open the list" },
+      bottom: { number: "3", label: "checked", name: "3 checked, below the line", open: "checked", openLabel: "Open the list" },
+      rate: "= 67%",
+      note: "The answer key, on test patients",
+    },
+    resultLine: "On 4 test patients: 2 of 3 checked passed (67%).",
+  });
+  assert.equal(bar.excused + bar.met + bar.notMet, bar.stays);
+  assert.equal(bar.met + bar.notMet, bar.checked);
+});
+
+test("the result bar is hidden when a count is missing or the parts don't add up", () => {
+  const model = build();
+  const fraction = model.fraction;
+  assert.equal(X.resultBar(null), null);
+  assert.equal(X.resultBar(build({ missingCount: true })), null, "a missing count");
+  const { paths, read: readFile } = fixture();
+  assert.equal(X.resultBar(X.buildStoryModel(paths, (path) => path === "test/cases/c1/MeasureReport-c1.json" ? report([2, 1, 0, 1]) : readFile(path))), null, "initial population and denominator differ");
+  const changed = (change) => X.resultBar({ ...model, fraction: { ...fraction, ...change } });
+  assert.notEqual(changed({}), null);
+  assert.equal(changed({ excused: fraction.excused + 1 }), null, "set aside + passed + did not pass must equal the stays");
+  assert.equal(changed({ stays: fraction.stays + 1 }), null, "the stays must equal the three parts");
+  assert.equal(changed({ notMet: fraction.notMet + 1 }), null, "passed + did not pass must equal the checked stays");
+  assert.equal(changed({ met: fraction.met - 1, notMet: fraction.notMet + 1, needed: fraction.needed }) === null, false, "a different split that still adds up is shown");
+  assert.equal(changed({ needed: 0, met: 0, notMet: 0, excused: fraction.stays }), null, "no checked stays");
+  assert.equal(changed({ met: 1.5, notMet: 1.5 }), null, "counts are whole numbers");
+  assert.equal(changed({ met: undefined }), null, "a count is missing");
+  assert.equal(X.resultBar({ ...model, cases: null }), null, "the test patient count is missing");
+  // Without the lists, the parts show but open nothing.
+  const noLists = X.resultBar({ ...model, buckets: null });
+  assert.deepEqual([noLists.aside, ...noLists.bar, noLists.fraction.top, noLists.fraction.bottom].map((item) => [item.open, item.openLabel]), Array(5).fill([null, null]));
+});
+
+test("every line with the rate says test patients", () => {
+  const model = build({ cutoffRows: missedExclusion });
+  const bar = X.resultBar(model), text = X.storyText(model);
+  const lines = [bar.fraction.note, bar.resultLine, text.answer.text, text.footer].flatMap((line) => line.split(/(?<=\.) /)).filter((line) => line.includes(bar.rate));
+  assert.equal(lines.length, 3);
+  for (const line of lines) assert.match(line, /test patients/, line);
+});
+
 test("a case's result reads per stay", () => {
   const item = (stays, counts) => ({ stays, counts: { outside: 0, excused: 0, met: 0, notMet: 0, ...counts } });
   assert.equal(X.caseResult(item(1, { excused: 1 }), "excused"), "1 stay, set aside");
@@ -151,6 +213,8 @@ test("a case's result reads per stay", () => {
   assert.equal(X.caseResult(item(2, { excused: 1, met: 1 }), "met"), "1 of 2 stays, passed (the other set aside)");
   assert.equal(X.caseResult(item(3, { excused: 1, met: 1, notMet: 1 }), "met"), "1 of 3 stays, passed (also 1 set aside, 1 did not pass)");
   assert.equal(X.caseResult(item(3, { met: 3 }), "met"), "3 stays, all passed");
+  assert.equal(X.caseResult(item(1, { notMet: 1 }), "checked"), "1 stay, did not pass");
+  assert.equal(X.caseResult(item(3, { excused: 1, met: 1, notMet: 1 }), "checked"), "3 stays: 1 passed, 1 did not pass, 1 set aside");
 });
 
 test("the rules line counts the rule files and the included code lists; the run line is the KO's own", () => {
@@ -179,20 +243,20 @@ test("when the initial population and the denominator differ, the row is not sho
 
 test("answer line: the key, then our run; a run that only misses set-aside stays says so and gives its own rate", () => {
   assert.deepEqual(X.storyText(build({ cutoffRows: missedExclusion })).answer, {
-    text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for 3 of 4 patients; one set-aside stay is missed, so our run gives 50%.",
+    text: "The answer key, on test patients: 2 of 3 = 67%. Our own run matched CMS for 3 of 4 patients; one set-aside stay is missed, so our run gives 50%.",
     link: "Why one differs",
   });
   const two = [csvRow("c1", [1, 1, 0, 1], [1, 1, 0, 0]), exact[1], csvRow("c3", [1, 1, 1, 0], [1, 1, 0, 0]), exact[3]];
-  assert.deepEqual(X.storyText(build({ cutoffRows: two })).answer, { text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for 2 of 4 patients.", link: "Why 2 differ" });
-  assert.deepEqual(X.storyText(build({ cutoffRows: exact })).answer, { text: "The answer key: 2 of 3 = 67%. Our own run matched CMS for all 4 patients.", link: null });
-  assert.equal(X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis", { cutoffRows: exact })).answer.text.startsWith("CMS's answer key: 2 of 3 = 67%."), true);
+  assert.deepEqual(X.storyText(build({ cutoffRows: two })).answer, { text: "The answer key, on test patients: 2 of 3 = 67%. Our own run matched CMS for 2 of 4 patients.", link: "Why 2 differ" });
+  assert.deepEqual(X.storyText(build({ cutoffRows: exact })).answer, { text: "The answer key, on test patients: 2 of 3 = 67%. Our own run matched CMS for all 4 patients.", link: null });
+  assert.equal(X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis", { cutoffRows: exact })).answer.text.startsWith("CMS's answer key, on test patients: 2 of 3 = 67%."), true);
   assert.equal(X.shortPercent(77 / 111), "69.4%");
   assert.equal(X.shortPercent(0.7), "70%");
 });
 
 test("without the included terminology's result, the answer line gives the key only", () => {
-  assert.deepEqual(X.storyText(build()).answer, { text: "The answer key: 2 of 3 = 67%.", link: null });
-  assert.deepEqual(X.storyText(build({ vsacRows: exact })).answer, { text: "The answer key: 2 of 3 = 67%.", link: null }, "a result for another terminology does not stand in");
+  assert.deepEqual(X.storyText(build()).answer, { text: "The answer key, on test patients: 2 of 3 = 67%.", link: null });
+  assert.deepEqual(X.storyText(build({ vsacRows: exact })).answer, { text: "The answer key, on test patients: 2 of 3 = 67%.", link: null }, "a result for another terminology does not stand in");
 });
 
 test("quoted CSV cells, doubled quotes and CRLF line ends are read correctly", () => {
@@ -230,6 +294,7 @@ test("no story without expected MeasureReports, and none for the workshop object
   for (const id of ids) {
     const paths = Object.keys(workshop).filter((key) => key.startsWith(`${id}/`)).map((key) => key.slice(id.length + 1));
     assert.equal(X.hasStory(paths, (path) => workshop[`${id}/${path}`]), false, `workshop object ${id}`);
+    assert.equal(X.resultBar(X.buildStoryModel(paths, (path) => workshop[`${id}/${path}`])), null, `no result bar for workshop object ${id}`);
   }
 });
 

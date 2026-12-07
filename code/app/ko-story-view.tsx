@@ -1,11 +1,13 @@
 "use client";
 
 // "Start here" story dialog (server edition). Numbers and wording come from ko-story.js, which the
-// standalone edition shares through a synced copy. One row of steps, hospital stays to the rate.
-// The rules line opens "What's in the box"; under it, the KO's run line. 7, 28, 77 and 33 open the list of test patients in that group, over the story; the source link opens
+// standalone edition shares through a synced copy. The fraction (77 over 110 = 70%) and the result bar
+// (ko-result-bar.tsx); without the bar's counts, the row of steps. The rules line opens "What's in the box";
+// under it, the KO's run line. 7, 28, 77, 33 and 110 open the list of test patients in that group, over the story; the source link opens
 // the Measure's own rationale. Closing either returns to the story.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { buildStoryModel, STORY_LABELS as L, storyList, storyText } from "./ko-story.js";
+import { buildStoryModel, resultBar, STORY_LABELS as L, storyList, storyText } from "./ko-story.js";
+import { ResultBar, type ResultBarModel } from "./ko-result-bar";
 
 type Props = {
   objectName: string;
@@ -21,12 +23,13 @@ type Props = {
   // Where the reader was when they left for FHIR DATA; coming back restores it.
   initialPlace?: StoryPlace | null;
 };
-type Bucket = "outside" | "excused" | "met" | "notMet";
+type Bucket = "outside" | "excused" | "met" | "notMet" | "checked";
 export type StoryPlace = { scroll: number; moreOpen: boolean; list: { bucket: Bucket; scroll: number; backLabel: string } | null };
 type Face = { key: string; number: string; label: string; name: string; open: Bucket | "cases" | null; openLabel: string | null };
 type Step = Face & { note: string | null; noteParts?: { text: string; open?: Bucket; openLabel?: string }[]; beside?: Face };
 type List = { heading: string; backLabel: string; legend: string; walkthrough: string | null; reasons: string | null; cases: { id: string; label: string; description: string; result: string }[] };
 type NotePart = { text: string; open?: Bucket; openLabel?: string; linkText?: string };
+type FractionPart = { number: string; label: string; name: string; open: Bucket | null; openLabel: string | null };
 type Overlay = { kind: "list"; bucket: Bucket } | { kind: "rationale" } | null;
 
 export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onOpenRules, onOpenExclusions, onOpenRun, onOpenCase, heading, initialPlace }: Props) {
@@ -50,6 +53,8 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
   }, [onClose, overlay]);
   const model = useMemo(() => buildStoryModel(paths, read), [paths, read]);
   const text = useMemo(() => storyText(model), [model]);
+  // The fraction and the result bar; without them (a count missing, or parts that don't add up) the row of steps.
+  const bar = useMemo(() => resultBar(model) as (ResultBarModel & { fraction: { top: FractionPart; bottom: FractionPart; rate: string; note: string } }) | null, [model]);
   if (!text) return null;
   const steps = text.steps as Step[];
   const list = overlay?.kind === "list" ? storyList(model, overlay.bucket) as List | null : null;
@@ -66,6 +71,13 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
     return onClick
       ? <button type="button" className={`storyStepCard${extra}`} onClick={onClick} aria-label={`${face.name}. ${face.openLabel}`}>{inner}<small className="storySeeWho">{L.seeWho}</small></button>
       : <div className={`storyStepCard storyStepStatic${extra}`}>{inner}</div>;
+  };
+  // The fraction's numbers: clickable as numbers (no link text), hover and focus as the cards had.
+  const fractionPart = (part: FractionPart) => {
+    const inner = <><strong>{part.number}</strong><span>{part.label}</span></>;
+    return part.open
+      ? <button type="button" className="storyFractionPart" onClick={() => setOverlay({ kind: "list", bucket: part.open! })} aria-label={`${part.name}. ${part.openLabel}`}>{inner}</button>
+      : <span className="storyFractionPart">{inner}</span>;
   };
   const why = model?.rationale;
   const notes = text.moreNotes as { excused: string | null; met: string | null; patients: NotePart[] | null };
@@ -89,11 +101,21 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
     <div className="storyBody" ref={bodyRef}>
       {text.question && <p className="storyQuestion">{text.question}</p>}
       {text.unitLine && <div className="storyUnit"><p className="storyLine">{text.unitLine}</p></div>}
-      <ol className="storySteps" aria-label={L.steps}>{steps.map((step) => <li key={step.key} className={`storyStep storyStep-${step.key}`}>
+      {bar ? <>
+        <div className="storyFraction">
+          <div className="storyFractionStack">
+            {fractionPart(bar.fraction.top)}
+            <span className="storyFractionRule" aria-hidden="true" />
+            {fractionPart(bar.fraction.bottom)}
+          </div>
+          <div className="storyFractionResult"><strong>{bar.fraction.rate}</strong><small>{bar.fraction.note}</small></div>
+        </div>
+        <ResultBar bar={bar} onOpen={(key) => setOverlay({ kind: "list", bucket: key as Bucket })} />
+      </> : <ol className="storySteps" aria-label={L.steps}>{steps.map((step) => <li key={step.key} className={`storyStep storyStep-${step.key}`}>
         {step.beside ? <div className="storyFork">{card(step)}{step.note && <small className="storyNote storyForkNote">{step.note}</small>}{card(step.beside, " storyStepBeside")}</div> : card(step)}
         {step.beside ? null : step.noteParts ? <small className="storyNote">{parts(step.noteParts)}</small>
           : step.note && <small className="storyNote">{step.note}</small>}
-      </li>)}</ol>
+      </li>)}</ol>}
       {text.firstLine && <p className="storyLine storyFirstLine">{text.firstLine}</p>}
       {more.length > 0 && <div className="storyMoreBlock">
         <button type="button" className="storyMoreToggle" aria-expanded={moreOpen} aria-controls="ko-story-more" onClick={() => setMoreOpen((open) => !open)}>{L.moreAbout} <span aria-hidden="true">{moreOpen ? "▾" : "▸"}</span></button>

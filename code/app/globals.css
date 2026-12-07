@@ -2425,6 +2425,47 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
   .storyCaseOpen { justify-self: start; }
 }
 
+/* The Story's fraction (77 over 110 = 70%) and the result bar (ko-result-bar.tsx). */
+.storyFraction { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 24px; }
+.storyFractionStack { display: inline-flex; flex-direction: column; align-items: stretch; }
+.storyFractionPart { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px; border: 1px solid transparent; border-radius: 8px; background: none; color: #1d1d1f; font: inherit; text-align: left; }
+.storyFractionPart strong { font-size: 34px; font-weight: 700; line-height: 1.1; }
+.storyFractionPart span { color: #3a3a3c; font-size: 15px; }
+button.storyFractionPart { cursor: pointer; }
+button.storyFractionPart:hover, button.storyFractionPart:focus-visible { border-color: #1d1d1f; background: #fff; }
+button.storyFractionPart:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
+.storyFractionRule { height: 2px; margin: 4px 0; background: #1d1d1f; }
+.storyFractionResult { display: flex; flex-direction: column; gap: 4px; }
+.storyFractionResult strong { color: #1d1d1f; font-size: 44px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.storyFractionResult small { color: #6e6e73; font-size: 12px; line-height: 1.35; }
+.resultBar { display: flex; flex-direction: column; gap: 6px; min-width: 0; color: #1d1d1f; }
+.resultBarTop { display: flex; flex-direction: column; gap: 4px; }
+.resultBarTopText, .resultBarBottom { color: #3a3a3c; font-size: 13px; line-height: 1.35; text-align: center; }
+.resultBarBracket { display: block; height: 6px; border: 1px solid #8e8e93; }
+.resultBarBracketTop { border-bottom: 0; }
+.resultBarBracketBottom { margin-top: 8px; border-top: 0; }
+.resultBarBottom { margin-top: 4px; }
+.resultBarRow { display: flex; align-items: flex-start; gap: 24px; }
+.resultBarAside, .resultBarChecked { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.resultBarSegments { display: flex; min-width: 0; }
+.resultBarSeg { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: #1d1d1f; font: inherit; text-align: left; }
+button.resultBarSeg { cursor: pointer; }
+.resultBarFill { display: block; height: 44px; box-sizing: border-box; }
+.resultBar-met .resultBarFill { border-radius: 8px 0 0 8px; background: #1d1d1f; }
+.resultBar-notMet .resultBarFill { border-radius: 0 8px 8px 0; background: #aeaeb2; }
+.resultBar-excused .resultBarFill { border: 1px dashed #aeaeb2; border-radius: 8px; background: repeating-linear-gradient(135deg, #e5e5ea 0 6px, #f5f5f7 6px 12px); }
+.resultBarLabel { position: absolute; top: 0; left: 0; right: 0; height: 44px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 8px; overflow: hidden; font-size: 15px; font-weight: 650; line-height: 1.2; white-space: nowrap; }
+.resultBar-met .resultBarLabel { color: #fff; }
+.resultBar-excused .resultBarLabel > span { padding: 2px 6px; border-radius: 4px; background: #fff; }
+.resultBarSeg.isBelow .resultBarLabel { position: static; height: auto; justify-content: flex-start; padding: 4px 0 0; overflow: visible; color: #1d1d1f; font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+.resultBarSeg.isBelow .resultBarLabel > span { padding: 0; background: none; }
+button.resultBarSeg:hover .resultBarFill, button.resultBarSeg:focus-visible .resultBarFill { box-shadow: inset 0 0 0 2px #636366; }
+button.resultBarSeg:hover .resultBarLabel > span { text-decoration: underline; }
+button.resultBarSeg:focus-visible { outline: 2px solid #636366; outline-offset: 2px; }
+@media (max-width: 860px) {
+  .resultBarRow { gap: 12px; }
+}
+
 /* "What's in the box" panel (ko-rule-files-view.tsx): three short lines, one row per file, then the run line; the link drops below on narrow screens. */
 .ruleFilesBody { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 28px 24px; max-width: 980px; width: 100%; margin: 0 auto; box-sizing: border-box; }
 .ruleFilesIntro { margin: 0; color: #1d1d1f; font-size: 19px; font-weight: 650; line-height: 1.35; }

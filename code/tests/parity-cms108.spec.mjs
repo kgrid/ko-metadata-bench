@@ -5,6 +5,81 @@ const CAPTIONS = {
   logic: ["The same rules as a flowchart, following one test patient (case 66) through them.", "How to read this picture: Start at question 1 and follow the arrows. Questions 3 to 5 are drawn in order, but the rules check them all at once: any one yes is a pass. The bar at the bottom shows which days count as on time."],
 };
 
+// The result bar's geometry, colours and labels, read from the page (both editions' class names).
+const barFacts = (bar) => bar.evaluate((root) => {
+  const pick = (scope, server, standalone) => scope.querySelector(`:is(.${server}, .${standalone})`);
+  const rect = (element) => { const box = element.getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width }; };
+  const kinds = [["excused", "excused"], ["met", "met"], ["notMet", "not-met"]];
+  const parts = Object.fromEntries(kinds.map(([kind, dashed]) => {
+    const segment = pick(root, `resultBar-${kind}`, `result-bar-${dashed}`);
+    const fill = pick(segment, "resultBarFill", "result-bar-fill");
+    const label = pick(segment, "resultBarLabel", "result-bar-label");
+    const text = label.firstElementChild;
+    const fillStyle = getComputedStyle(fill), textStyle = getComputedStyle(text), labelStyle = getComputedStyle(label);
+    return [kind, {
+      segment: rect(segment), fill: rect(fill), text: rect(text),
+      below: segment.classList.contains("isBelow") || segment.classList.contains("is-below"),
+      clipped: label.scrollWidth > label.clientWidth + 0.5,
+      fillColor: fillStyle.backgroundColor, fillImage: fillStyle.backgroundImage, fillBorder: fillStyle.borderTopStyle,
+      textColor: labelStyle.color, textBacking: textStyle.backgroundColor,
+    }];
+  }));
+  const top = pick(root, "resultBarBracketTop", "result-bar-bracket-top");
+  const bottom = pick(root, "resultBarBracketBottom", "result-bar-bracket-bottom");
+  return { parts, segments: rect(pick(root, "resultBarSegments", "result-bar-segments")), top: top && rect(top), bottom: bottom && rect(bottom) };
+});
+// WCAG contrast of two rgb() colours.
+const contrast = (a, b) => {
+  const lum = (color) => { const [r, g, b2] = color.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map((value) => { const c = value / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b2; };
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+// The bar is honest: passed fills 77/110 of the bar, did not pass the rest; set aside stands apart on the same
+// scale; brackets span what they name; every label is whole, inside its segment or directly under it.
+const expectHonestBar = async (bar, { minGap = 10 } = {}) => {
+  // Measure what is painted: labels are refitted when the bar's width changes, before the next frame.
+  await bar.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const { parts, segments, top, bottom } = await barFacts(bar);
+  const { excused, met, notMet } = parts;
+  expect(Math.abs(met.fill.width - segments.width * 77 / 110), "passed = 77/110 of the bar").toBeLessThanOrEqual(1);
+  expect(Math.abs(met.fill.width + notMet.fill.width - segments.width), "passed + did not pass = the bar").toBeLessThanOrEqual(1);
+  expect(Math.abs(met.fill.left - segments.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(notMet.fill.right - segments.right)).toBeLessThanOrEqual(1);
+  expect(Math.abs(excused.fill.width - segments.width * 28 / 110), "set aside on the same scale").toBeLessThanOrEqual(1);
+  expect(met.fill.left - excused.fill.right, "set aside is detached from the bar").toBeGreaterThanOrEqual(minGap);
+  {
+    expect(Math.abs(top.left - excused.fill.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(top.right - segments.right)).toBeLessThanOrEqual(1);
+    expect(top.bottom).toBeLessThanOrEqual(excused.fill.top);
+    expect(Math.abs(bottom.left - segments.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bottom.right - segments.right)).toBeLessThanOrEqual(1);
+    // The 110 bracket sits under the checked segments and any label placed under them.
+    expect(bottom.top).toBeGreaterThanOrEqual(Math.max(...[met, notMet].map((part) => part.below ? part.text.bottom : part.fill.bottom)));
+    if (excused.below) expect(excused.text.right, "the 28 label stays in its own column").toBeLessThanOrEqual(met.fill.left);
+  }
+  for (const [kind, part] of Object.entries(parts)) {
+    if (part.below) {
+      expect(part.text.top, `${kind} label directly under its segment`).toBeGreaterThanOrEqual(part.fill.bottom - 0.5);
+      expect(part.text.top - part.fill.bottom, `${kind} label directly under its segment`).toBeLessThanOrEqual(6);
+      expect(part.text.left).toBeGreaterThanOrEqual(part.segment.left - 0.5);
+      expect(part.text.right).toBeLessThanOrEqual(part.segment.right + 0.5);
+    } else {
+      expect(part.clipped, `${kind} label is not cut off`).toBe(false);
+      for (const side of ["left", "top"]) expect(part.text[side], `${kind} label inside its segment`).toBeGreaterThanOrEqual(part.fill[side] - 0.5);
+      for (const side of ["right", "bottom"]) expect(part.text[side], `${kind} label inside its segment`).toBeLessThanOrEqual(part.fill[side] + 0.5);
+    }
+  }
+  // Colours: passed ink, did not pass mid grey, set aside light grey hatched with a dashed edge.
+  expect([met.fillColor, notMet.fillColor]).toEqual(["rgb(29, 29, 31)", "rgb(174, 174, 178)"]);
+  expect(excused.fillImage).toMatch(/^repeating-linear-gradient\(135deg, rgb\(229, 229, 234\) 0px, rgb\(229, 229, 234\) \d+px, rgb\(245, 245, 247\) \d+px, rgb\(245, 245, 247\) \d+px\)$/);
+  expect(excused.fillBorder).toBe("dashed");
+  // AA contrast for every label on what is behind it.
+  if (!met.below) expect(contrast(met.textColor, met.fillColor)).toBeGreaterThanOrEqual(4.5);
+  if (!notMet.below) expect(contrast(notMet.textColor, notMet.fillColor)).toBeGreaterThanOrEqual(4.5);
+  if (!excused.below) { expect(excused.textBacking).toBe("rgb(255, 255, 255)"); expect(contrast(excused.textColor, excused.textBacking)).toBeGreaterThanOrEqual(4.5); }
+  return parts;
+};
+
 for (const [edition, url] of [
   ["server", "http://127.0.0.1:3100/"],
   ["standalone", new URL("../outputs/Knowledge-Object-Workbench.html", import.meta.url).href],
@@ -422,7 +497,7 @@ for (const [edition, url] of [
     expect(pageErrors).toEqual([]);
   });
 
-  test(`${edition} Start here shows CMS108 as one row of steps; 7, 28, 77 and 33 open their test patients`, async ({ page }) => {
+  test(`${edition} Start here shows CMS108 as a fraction and a result bar; 7, 28, 77, 33 and 110 open their test patients`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
     const story = page.getByRole("dialog", { name: "Blood-clot prevention in hospital", exact: true }).filter({ hasText: "Story" });
@@ -433,7 +508,8 @@ for (const [edition, url] of [
       await page.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).click();
       await expect(story).toBeVisible();
     };
-    const steps = story.getByRole("list", { name: "From hospital stays to the rate" });
+    const fraction = story.locator(":is(.storyFraction, .story-fraction)");
+    const resultBar = story.getByRole("group", { name: "Where the stays land", exact: true });
     const closeAll = async () => { await page.keyboard.press("Escape"); await expect(page.getByRole("dialog")).toHaveCount(0); };
     const sideways = (locator) => locator.evaluate((element) => element.scrollWidth - element.clientWidth);
 
@@ -443,6 +519,15 @@ for (const [edition, url] of [
     await expect(headerButtons.first()).toHaveText(/^start here$/i);
     const fill = (locator) => locator.evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
+    // The card: only the card line, then START HERE and More details; no result sentence, no bar.
+    const summary = page.locator("details.koObjectShade, details.ko-object-shade").filter({ hasText: "VTE Prophylaxis DQM KO" }).locator("summary");
+    await expect(summary).toHaveText(/^VTE Prophylaxis DQM KO\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
+    await expect(summary.locator(":is(.koShadeResult, .ko-shade-result, .resultBar, .result-bar)")).toHaveCount(0);
+    await expect(summary.getByText(/70%|test patients/)).toHaveCount(0);
+    const lineBox = await summary.locator(":is(.koShadeLine, .ko-shade-line)").boundingBox();
+    const startBox = await headerButtons.first().boundingBox();
+    expect(startBox.y).toBeGreaterThanOrEqual(lineBox.y + lineBox.height - 0.5);
+
     await openMore(page);
     expect(await fill(page.getByRole("button", { name: "Open VTE Prophylaxis DQM KO FHIR test data", exact: true }))).toBe("rgb(255, 255, 255)");
 
@@ -451,40 +536,73 @@ for (const [edition, url] of [
     await expect(story.locator("header h2")).toHaveText("Blood-clot prevention in hospital");
     await expect(story.locator(":is(.koDialogSubtitle, .ko-dialog-subtitle)")).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
     await expect(story).toHaveAccessibleDescription("CMS108 · VTE Prophylaxis DQM KO");
-    // First view: the question, the unit line, the row, one line, and the closed "More about this".
+    // First view: the question, the unit line, the fraction, the result bar, one line, and the closed "More about this".
     const storyMore = story.getByRole("button", { name: "More about this", exact: true });
     await expect(storyMore).toHaveAttribute("aria-expanded", "false");
     await expect(storyMore).toHaveText("More about this ▸");
-    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 138 hospital stays from 140 test patients − 28 set aside see who › 110 stays checked 77 passed see who › 33 did not pass see who › = 70% 77 of 110 Test patients, not real care. Click any number to see who's in it. More about this ▸");
-    await expect(steps.locator(":is(.storyStepCard, .story-step-card) strong")).toHaveText(["138", "− 28", "110", "77", "33", "= 70%"]);
-    await expect(steps.locator(":is(.storyStepCard, .story-step-card) span")).toHaveText(["hospital stays", "set aside", "stays checked", "passed", "did not pass"]);
-    await expect(steps.locator(".storyNote, .story-note")).toHaveText(["from 140 test patients", "77 of 110"]);
+    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 77 passed 110 stays checked = 70% CMS's answer key, on test patients 138 hospital stays, from 140 test patients 28 set aside 77 passed 33 did not pass 110 stays checked Test patients, not real care. Click any number to see who's in it. More about this ▸");
+    await expect(story.getByRole("list", { name: "From hospital stays to the rate" })).toHaveCount(0);
+    await expect(story.locator(":is(.storySeeWho, .story-see-who)")).toHaveCount(0);
     for (const hidden of [
       "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
       "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
     ]) await expect(story.getByText(hidden, { exact: true })).toBeHidden();
-    // Clickable in the row: 28, 77 and 33, each in a white card that says "see who"; 138, 110 and the rate are plain.
-    const clickable = steps.getByRole("button");
-    await expect(clickable).toHaveText(["− 28set asidesee who ›", "77passedsee who ›", "33did not passsee who ›"]);
-    await page.mouse.move(0, 0);
+    // The fraction: 77 over a rule over 110; "= 70%" to the right, with "test patients" directly under it in the same block.
+    const fractionButtons = fraction.getByRole("button");
+    await expect(fractionButtons).toHaveText(["77passed", "110stays checked"]);
+    expect(await fractionButtons.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).toEqual(["77 passed, above the line. Open the list", "110 stays checked, below the line. Open the list"]);
+    const rule = fraction.locator(":is(.storyFractionRule, .story-fraction-rule)");
+    const [topBox, ruleBox, bottomBox] = [await fractionButtons.nth(0).boundingBox(), await rule.boundingBox(), await fractionButtons.nth(1).boundingBox()];
+    expect(ruleBox.y).toBeGreaterThanOrEqual(topBox.y + topBox.height - 0.5);
+    expect(bottomBox.y).toBeGreaterThanOrEqual(ruleBox.y + ruleBox.height - 0.5);
+    expect(ruleBox.width).toBeGreaterThanOrEqual(Math.max(topBox.width, bottomBox.width) - 0.5);
+    const rateBlock = fraction.locator(":is(.storyFractionResult, .story-fraction-result)");
+    await expect(rateBlock.locator(":scope > *")).toHaveText(["= 70%", "CMS's answer key, on test patients"]);
+    const [rateBox, rateNoteBox] = [await rateBlock.locator("strong").boundingBox(), await rateBlock.locator("small").boundingBox()];
+    expect(rateNoteBox.y).toBeGreaterThanOrEqual(rateBox.y + rateBox.height - 0.5);
+    expect(Math.abs(rateNoteBox.x - rateBox.x)).toBeLessThanOrEqual(1);
+    expect(rateBox.x).toBeGreaterThan(ruleBox.x + ruleBox.width);
+    // Clickable as numbers: pointer, no link text; hover and keyboard focus as the cards had.
     const look = (locator, ...names) => locator.evaluateAll((items, keys) => items.map((item) => keys.map((name) => getComputedStyle(item)[name]).join(" | ")), names);
-    // 33 keeps its existing light grey fill, as the smaller card beside 77.
-    expect(await look(clickable, "cursor", "backgroundColor")).toEqual(["pointer | rgb(255, 255, 255)", "pointer | rgb(255, 255, 255)", "pointer | rgb(245, 245, 247)"]);
-    expect(await look(clickable.locator(":is(.storySeeWho, .story-see-who)"), "color", "textDecorationLine", "fontSize")).toEqual(Array(3).fill("rgb(0, 88, 176) | underline | 12px"));
-    const plain = steps.locator(":is(.storyStepStatic, .story-step-static)");
-    await expect(plain).toHaveText(["138hospital stays", "110stays checked", "= 70%"]);
-    expect(await look(plain, "backgroundColor", "borderTopColor", "cursor")).toEqual(Array(3).fill("rgba(0, 0, 0, 0) | rgba(0, 0, 0, 0) | auto"));
-    await expect(plain.locator(":is(.storySeeWho, .story-see-who)")).toHaveCount(0);
-    // Hover: the existing darker border and light grey fill.
-    await clickable.first().hover();
-    expect(await look(clickable.first(), "borderTopColor", "backgroundColor")).toEqual(["rgb(29, 29, 31) | rgb(245, 245, 247)"]);
     await page.mouse.move(0, 0);
-    // 33 sits directly under 77; nothing follows 33.
-    const forkParts = steps.locator(":is(.storyFork, .story-fork) > *");
-    await expect(forkParts).toHaveCount(2);
-    const [cardBox, besideBox] = [await forkParts.nth(0).boundingBox(), await forkParts.nth(1).boundingBox()];
-    expect(besideBox.y).toBeGreaterThanOrEqual(cardBox.y + cardBox.height - 1);
-    await expect(steps.locator(".storyStep-met > .storyNote, .story-step-met > .story-note")).toHaveCount(0);
+    expect(await look(fractionButtons, "cursor", "borderTopColor", "textDecorationLine")).toEqual(Array(2).fill("pointer | rgba(0, 0, 0, 0) | none"));
+    await fractionButtons.nth(1).hover();
+    expect(await look(fractionButtons.nth(1), "borderTopColor", "backgroundColor")).toEqual(["rgb(29, 29, 31) | rgb(255, 255, 255)"]);
+    await page.mouse.move(0, 0);
+    // The bar: three buttons, labelled inside; whole segments are the click targets.
+    const segments = resultBar.getByRole("button");
+    await expect(segments).toHaveText(["28 set aside", "77 passed", "33 did not pass"]);
+    expect(await segments.evaluateAll((items) => items.map((item) => item.getAttribute("aria-label")))).toEqual(["28 set aside, not checked. Open the list", "77 passed. Open the list", "33 did not pass. Open the list"]);
+    await expect(resultBar.locator(":is(.resultBarTopText, .result-bar-top-text)")).toHaveText("138 hospital stays, from 140 test patients");
+    await expect(resultBar.locator(":is(.resultBarBottom, .result-bar-bottom)")).toHaveText("110 stays checked");
+    const wide = await expectHonestBar(resultBar, { minGap: 24 });
+    expect(Object.values(wide).map((part) => part.below), "at full width every label sits inside its segment").toEqual([false, false, false]);
+    expect(await look(segments, "cursor")).toEqual(Array(3).fill("pointer"));
+    for (let index = 0; index < 3; index += 1) {
+      const segmentBox = await segments.nth(index).boundingBox();
+      const fillBox = await segments.nth(index).locator(":is(.resultBarFill, .result-bar-fill)").boundingBox();
+      expect(segmentBox.width, "the whole segment is the button").toBeGreaterThanOrEqual(fillBox.width - 0.5);
+    }
+    // Hover: a grey ring and an underlined label; keyboard focus: the Bench's focus outline.
+    await segments.nth(1).hover();
+    expect(await look(segments.nth(1).locator(":is(.resultBarFill, .result-bar-fill)"), "boxShadow")).toEqual(["rgb(99, 99, 102) 0px 0px 0px 2px inset"]);
+    expect(await look(segments.nth(1).locator(":is(.resultBarLabel, .result-bar-label) > span"), "textDecorationLine")).toEqual(["underline"]);
+    await page.mouse.move(0, 0);
+    await fractionButtons.nth(1).focus();
+    await page.keyboard.press("Tab");
+    await expect(segments.nth(0)).toBeFocused();
+    expect(await segments.nth(0).evaluate((element) => element.matches(":focus-visible"))).toBe(true);
+    expect(await look(segments.nth(0), "outlineStyle", "outlineWidth", "outlineColor")).toEqual(["solid | 2px | rgb(99, 99, 102)"]);
+    await page.keyboard.press("Tab");
+    await expect(segments.nth(1)).toBeFocused();
+    expect(await look(segments.nth(1), "outlineStyle", "outlineWidth", "outlineColor")).toEqual(["solid | 2px | rgb(99, 99, 102)"]);
+    expect(await look(fractionButtons.nth(0), "outlineStyle")).toEqual(["none"]);
+    await fractionButtons.nth(0).focus();
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    await expect(fractionButtons.nth(0)).toBeFocused();
+    expect(await look(fractionButtons.nth(0), "outlineStyle", "outlineWidth", "outlineColor", "borderTopColor")).toEqual(["solid | 2px | rgb(99, 99, 102) | rgb(29, 29, 31)"]);
+    await page.keyboard.press("Shift+Tab");
 
     // "More about this": everything else, in this order.
     await storyMore.click();
@@ -498,22 +616,38 @@ for (const [edition, url] of [
       "Of the 140 test patients: 7 never qualify (see who), 5 have two stays.",
       "The cover sheet, 7 rule files and 53 code lists are what the computer uses to sort each stay.",
       "To get the rate, a program runs these rules on each test patient's records and reports where each stay lands. Adding those up gives the rate.",
-      "CMS's answer key: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
-      "These test patients come with the measure, built to check its rules. 70% describes the test set, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.",
+      "CMS's answer key, on test patients: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
+      "These test patients come with the measure, built to check its rules. 70% describes test patients, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.",
     ], { useInnerText: true });
     await expect(story.getByRole("button", { name: "7 never qualify. Open the list", exact: true })).toHaveText("7 never qualify (see who)");
     await expect(story.getByText(/full VSAC/)).toHaveCount(0);
     expect(await body.innerText()).not.toMatch(/\bCQL\b|\bELM\b|FHIR|MeasureReport|populationBasis|VSAC/);
-    const tops = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
-    expect(new Set(tops).size, `one row: ${tops}`).toBe(1);
+    // Every 70% on the Story has "test patients" in the same line or block.
+    const rates = await body.evaluate((root) => {
+      const found = [];
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) if (walker.currentNode.textContent.includes("70%")) {
+        const element = walker.currentNode.parentElement;
+        const block = element.closest(":is(.storyFractionResult, .story-fraction-result, p)");
+        found.push(block.innerText.replace(/\s+/g, " "));
+      }
+      return found;
+    });
+    expect(rates).toEqual([
+      "= 70% CMS's answer key, on test patients",
+      "CMS's answer key, on test patients: 77 of 110 = 70%. Our own run matched CMS for 139 of 140 patients; one set-aside stay is missed, so our run gives 69.4%. Why one differs",
+      "These test patients come with the measure, built to check its rules. 70% describes test patients, not any hospital. The measure checks whether prevention was given, not whether anyone got a clot.",
+    ]);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
 
-    // Each group opens its list over the story; closing it returns to the story.
+    // Each group opens its list over the story; closing it returns to the story. 110 opens every checked stay.
     const lists = [
       ["7 never qualify. Open the list", "7 test patients never qualify", 7],
-      ["28 set aside. Open the list", "28 stays set aside (28 test patients)", 28],
+      ["28 set aside, not checked. Open the list", "28 stays set aside (28 test patients)", 28],
       ["77 passed. Open the list", "77 stays passed (76 test patients)", 76],
       ["33 did not pass. Open the list", "33 stays did not pass (31 test patients)", 31],
+      ["77 passed, above the line. Open the list", "77 stays passed (76 test patients)", 76],
+      ["110 stays checked, below the line. Open the list", "110 stays checked (106 test patients)", 106],
     ];
     for (const [button, heading, rows] of lists) {
       await story.getByRole("button", { name: button, exact: true }).click();
@@ -573,7 +707,7 @@ for (const [edition, url] of [
 
     // The 28 list links to the 6 kinds of set-aside.
     await openStory();
-    await story.getByRole("button", { name: "28 set aside. Open the list", exact: true }).click();
+    await story.getByRole("button", { name: "28 set aside, not checked. Open the list", exact: true }).click();
     await page.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true }).click();
     await expect(story).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" }).getByRole("navigation", { name: "Walkthrough" })).toBeVisible();
@@ -608,17 +742,19 @@ for (const [edition, url] of [
     await expect(config.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     await closeAll();
 
-    // Narrow screens: the same steps as a vertical list, with 77 and 33 side by side; nothing scrolls sideways.
+    // Narrow screens: the same honest bar; a label that does not fit its segment sits directly under it; nothing scrolls sideways.
     await page.setViewportSize({ width: 600, height: 1000 });
     await openStory();
-    const stacked = await steps.locator(":scope > li").evaluateAll((items) => items.map((item) => Math.round(item.getBoundingClientRect().top)));
-    expect(stacked.every((top, index) => index === 0 || top > stacked[index - 1]), `stacked: ${stacked}`).toBe(true);
-    const fork = steps.locator(":is(.storyFork, .story-fork) > *");
-    await expect(fork).toHaveCount(2);
-    const [passedBox, notPassedBox] = [await fork.nth(0).boundingBox(), await fork.nth(1).boundingBox()];
-    expect(Math.round(passedBox.y)).toBe(Math.round(notPassedBox.y));
-    expect(notPassedBox.x).toBeGreaterThan(passedBox.x + passedBox.width - 1);
+    const narrow = await expectHonestBar(resultBar, { minGap: 12 });
+    expect(narrow.excused.below, "at 600px \"28 set aside\" moves under its block").toBe(true);
     expect(await sideways(body)).toBeLessThanOrEqual(0);
+    expect(await sideways(resultBar)).toBeLessThanOrEqual(0);
+    // Narrower still, the labels that no longer fit move under their segments, whole.
+    await page.setViewportSize({ width: 360, height: 1000 });
+    const narrowest = await expectHonestBar(resultBar, { minGap: 12 });
+    expect(narrowest.notMet.below).toBe(true);
+    expect(await sideways(body)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 600, height: 1000 });
     await story.getByRole("button", { name: "33 did not pass. Open the list", exact: true }).click();
     expect(await sideways(page.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
 

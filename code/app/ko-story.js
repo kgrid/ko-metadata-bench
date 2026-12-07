@@ -37,6 +37,11 @@ export const STORY_LABELS = Object.freeze({
   seeWhoInline: "(see who)",
   backToStory: "← Back to Story",
   backTo: "← Back to",
+  // The result bar: the set-aside block's spoken name says it is not checked; the fraction's numbers say which line they sit on.
+  notChecked: "not checked",
+  aboveLine: "above the line",
+  belowLine: "below the line",
+  resultBar: "Where the stays land",
 });
 
 export const MEASURE_WORDING = Object.freeze({
@@ -60,7 +65,9 @@ export const MEASURE_WORDING = Object.freeze({
     excusedNote: "stay under 2 calendar days, early intensive care, comfort care only, main diagnosis of stroke or a mental health condition, certain surgeries",
     metNote: "prevention given in time, or a recorded reason why not",
     metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
-    answerKey: "CMS's answer key",
+    answerKey: "CMS's answer key, on test patients",
+    // The card's result sentence ({patients}, {met}, {checked}, {rate} are computed).
+    resultLine: "On CMS's {patients} test patients: {met} of {checked} checked stays passed ({rate}).",
     footer: "These test patients come with the measure, built to check its rules.",
     outcomeNote: "The measure checks whether prevention was given, not whether anyone got a clot.",
     // Shown above the KO's own OVERVIEW and LOGIC images; not part of the images.
@@ -73,7 +80,7 @@ export const MEASURE_WORDING = Object.freeze({
 export const GENERIC_WORDING = Object.freeze({
   context: null, contextSource: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
-  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key", footer: null, outcomeNote: null,
+  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
 });
 
@@ -388,7 +395,7 @@ export function storyText(model) {
       text: [`${wording.answerKey}: ${fraction.met} of ${fraction.needed} = ${wholePercent(fraction.rate)}.`, run?.text].filter(Boolean).join(" "),
       link: run?.link ?? null,
     },
-    footer: fraction ? [wording.footer, `${wholePercent(fraction.rate)} describes the test set, not any hospital.`, wording.outcomeNote].filter(Boolean).join(" ") : null,
+    footer: fraction ? [wording.footer, `${wholePercent(fraction.rate)} describes test patients, not any hospital.`, wording.outcomeNote].filter(Boolean).join(" ") : null,
   };
 }
 
@@ -396,6 +403,13 @@ export function storyText(model) {
 const BUCKET_WORDS = { excused: "set aside", met: "passed", notMet: "did not pass" };
 export function caseResult(item, bucket) {
   if (bucket === "outside") return "not in the measure";
+  if (bucket === "checked") {
+    // Checked stays: each one's result; set-aside stays of the same patient are named after.
+    const { met, notMet, excused } = item.counts;
+    if (item.stays === 1) return `1 stay, ${met ? "passed" : "did not pass"}`;
+    const parts = [met && `${met} passed`, notMet && `${notMet} did not pass`, excused && `${excused} set aside`].filter(Boolean);
+    return `${item.stays} stays: ${parts.join(", ")}`;
+  }
   const own = item.counts[bucket];
   const word = BUCKET_WORDS[bucket];
   if (item.stays === 1) return `1 stay, ${word}`;
@@ -405,17 +419,22 @@ export function caseResult(item, bucket) {
   return `${own} of ${item.stays} stays, ${word} (${rest})`;
 }
 
+// The lists the Story opens: one per bucket, plus "checked" (passed and did not pass together, the fraction's 110).
+export const LISTS = Object.freeze([...BUCKETS, "checked"]);
 export function storyList(model, bucket) {
-  if (!model?.buckets || !BUCKETS.includes(bucket)) return null;
-  const cases = model.buckets.filter((item) => item.counts[bucket] > 0);
-  const stays = cases.reduce((total, item) => total + item.counts[bucket], 0);
+  if (!model?.buckets || !LISTS.includes(bucket)) return null;
+  const own = (item) => (bucket === "checked" ? item.counts.met + item.counts.notMet : item.counts[bucket]);
+  const cases = model.buckets.filter((item) => own(item) > 0);
+  const stays = cases.reduce((total, item) => total + own(item), 0);
   const patients = plural(cases.length, "test patient", "test patients");
+  const word = bucket === "checked" ? model.wording.checked : BUCKET_WORDS[bucket];
   const heading = bucket === "outside"
     ? `${patients} never ${cases.length === 1 ? "qualifies" : "qualify"}`
-    : `${plural(stays, "stay", "stays")} ${BUCKET_WORDS[bucket]} (${patients})`;
+    : bucket === "checked" ? `${stays} ${word} (${patients})`
+    : `${plural(stays, "stay", "stays")} ${word} (${patients})`;
   const kinds = model.exclusionKinds;
   // The list's short name, as its number reads on the Story ("33 did not pass"), for FHIR DATA's way back.
-  const short = bucket === "outside" ? `${cases.length} never ${cases.length === 1 ? "qualifies" : "qualify"}` : `${stays} ${BUCKET_WORDS[bucket]}`;
+  const short = bucket === "outside" ? `${cases.length} never ${cases.length === 1 ? "qualifies" : "qualify"}` : `${stays} ${word}`;
   return {
     bucket,
     heading,
@@ -425,6 +444,37 @@ export function storyList(model, bucket) {
     walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,
     reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
     cases: cases.map((item) => ({ id: item.id, label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`, description: item.description, result: caseResult(item, bucket) })),
+  };
+}
+
+// The result bar and the fraction above it, for any proportion measure, from the expected MeasureReports only.
+// The bar is the checked stays: passed and did not pass split it by count. Set aside sits apart, before it, on
+// the same scale. Null (show nothing) when a count is missing or the parts don't add up.
+export function resultBar(model) {
+  const fraction = model?.fraction;
+  if (!fraction || !isCount(model.cases) || model.cases === 0) return null;
+  const { stays, excused, needed: checked, met, notMet } = fraction;
+  if (![stays, excused, checked, met, notMet].every(isCount)) return null;
+  if (excused + met + notMet !== stays || met + notMet !== checked || checked === 0) return null;
+  const words = model.wording;
+  const list = (key) => (model.buckets ? key : null);
+  const rate = wholePercent(met / checked);
+  const patients = plural(model.cases, "test patient", "test patients");
+  const open = (key) => (list(key) ? STORY_LABELS.openList : null);
+  const segment = (key, count, word, name = `${count} ${word}`) => ({ key, count, label: `${count} ${word}`, name, open: list(key), openLabel: open(key) });
+  return {
+    stays, excused, checked, met, notMet, patients: model.cases, rate,
+    top: `${stays} ${words.stays}, from ${patients}`,
+    bottom: `${checked} ${words.checked}`,
+    aside: segment("excused", excused, words.excused, `${excused} ${words.excused}, ${STORY_LABELS.notChecked}`),
+    bar: [segment("met", met, words.met), segment("notMet", notMet, words.notMet)],
+    fraction: {
+      top: { number: String(met), label: words.met, name: `${met} ${words.met}, ${STORY_LABELS.aboveLine}`, open: list("met"), openLabel: open("met") },
+      bottom: { number: String(checked), label: words.checked, name: `${checked} ${words.checked}, ${STORY_LABELS.belowLine}`, open: list("checked"), openLabel: open("checked") },
+      rate: `= ${rate}`,
+      note: words.answerKey,
+    },
+    resultLine: words.resultLine ? words.resultLine.replace("{patients}", String(model.cases)).replace("{met}", String(met)).replace("{checked}", String(checked)).replace("{rate}", rate) : null,
   };
 }
 
