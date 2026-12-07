@@ -5,8 +5,9 @@
 // (ko-result-bar.tsx); without the bar's counts, the row of steps. The rules line opens "What's in the box";
 // under it, the KO's run line. 7, 28, 77, 33 and 110 open the list of test patients in that group, over the story; the source link opens
 // the Measure's own rationale. Closing either returns to the story.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildStoryModel, resultBar, STORY_LABELS as L, storyList, storyText } from "./ko-story.js";
+import { storyRun } from "./fhir-case-explorer.js";
 import { ResultBar, type ResultBarModel } from "./ko-result-bar";
 
 type Props = {
@@ -27,9 +28,9 @@ type Bucket = "outside" | "excused" | "met" | "notMet" | "checked";
 export type StoryPlace = { scroll: number; moreOpen: boolean; list: { bucket: Bucket; scroll: number; backLabel: string } | null };
 type Face = { key: string; number: string; label: string; name: string; open: Bucket | "cases" | null; openLabel: string | null };
 type Step = Face & { note: string | null; noteParts?: { text: string; open?: Bucket; openLabel?: string }[]; beside?: Face };
-type Case = { id: string; label: string; description: string; result: string | null; spelling: string | null };
-type Group = { key: string | null; heading: string; line: string | null; count: number; cases: Case[] };
-type List = { heading: string; backLabel: string; legend: string; descriptionsNote: string | null; walkthrough: string | null; reasons: string | null; cases: Case[]; groups: Group[] | null };
+type Case = { id: string; label: string; lead: string; title: string; description: string; result: string | null; spelling: string | null; stay: string | null; also: string | null };
+type Group = { key: string | null; heading: string; line: string | null; cite?: string | null; count: number; cases: Case[]; groups?: Group[] };
+type List = { heading: string; backLabel: string; legend: string | null; note: string | null; descriptionsNote: string | null; walkthrough: string | null; reasons: string | null; cases: Case[]; groups: Group[] | null };
 type NotePart = { text: string; open?: Bucket; openLabel?: string; linkText?: string };
 type FractionPart = { number: string; label: string; name: string; open: Bucket | null; openLabel: string | null };
 type Overlay = { kind: "list"; bucket: Bucket } | { kind: "rationale" } | null;
@@ -54,12 +55,14 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
     return () => document.removeEventListener("keydown", close);
   }, [onClose, overlay]);
   const model = useMemo(() => buildStoryModel(paths, read), [paths, read]);
+  // The KO's recorded per-stay run: groups the 28 and 77 lists by what held each stay.
+  const run = useMemo(() => storyRun(paths, read), [paths, read]);
   const text = useMemo(() => storyText(model), [model]);
   // The fraction and the result bar; without them (a count missing, or parts that don't add up) the row of steps.
   const bar = useMemo(() => resultBar(model) as (ResultBarModel & { fraction: { top: FractionPart; bottom: FractionPart; rate: string; note: string } }) | null, [model]);
   if (!text) return null;
   const steps = text.steps as Step[];
-  const list = overlay?.kind === "list" ? storyList(model, overlay.bucket) as List | null : null;
+  const list = overlay?.kind === "list" ? storyList(model, overlay.bucket, run) as List | null : null;
   const place = (): StoryPlace => ({
     scroll: bodyRef.current?.scrollTop ?? 0,
     moreOpen,
@@ -82,15 +85,27 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
       : <span className="storyFractionPart">{inner}</span>;
   };
   // A list's rows. The whole row opens the case in FHIR DATA: the row's button stretches over it (one real control).
-  const caseRows = (cases: Case[]) => <ol className="storyCases" aria-label={L.listRows}>{cases.map((item) => <li key={item.id} className={`storyCase${onOpenCase ? " storyCaseLinked" : ""}`}>
+  // Each row leads with a plain line from the data; CMS's test name and description sit under it in grey.
+  const caseRows = (cases: Case[]) => <ol className="storyCases" aria-label={L.listRows}>{cases.map((item) => <li key={`${item.id}|${item.stay ?? ""}`} className={`storyCase${onOpenCase ? " storyCaseLinked" : ""}`}>
     <div className="storyCaseText">
-      <p className="storyCaseHead"><strong>{item.label}</strong></p>
+      <p className="storyCaseHead"><strong>{item.lead}</strong>{item.also && <> <span className="storyCaseAlso">{item.also}</span></>}</p>
+      <p className="storyCaseDescription storyCaseTitle">{item.title}</p>
       {item.description && <p className="storyCaseDescription">{item.description}</p>}
       {item.spelling && <p className="storyCaseDescription storyCaseSpelling">{item.spelling}</p>}
       {item.result && <p className="storyCasePart"><span>{L.result}</span> {item.result}</p>}
     </div>
     {onOpenCase && <button type="button" className="storyLink storyCaseOpen" onClick={() => onOpenCase(item.id, place())} aria-label={`${L.openInFhirData}: ${item.label}`}>{L.openInFhirData}</button>}
   </li>)}</ol>;
+  // Groups: a heading with its count, one grey line (with its cite when the line is the KO's), then the rows or
+  // the groups inside it (the 110 list: passed and did not pass, each grouped as its own list).
+  const caseGroups = (groups: Group[], level: 3 | 4): ReactNode => groups.map((group) => {
+    const Heading = level === 3 ? "h3" : "h4";
+    return <section key={group.key ?? "other"} className="storyCaseGroup" aria-label={group.heading}>
+      <Heading>{group.heading}</Heading>
+      {group.line && <p className="storyCaseGroupLine">{group.line}{group.cite && <> <cite>{group.cite}</cite></>}</p>}
+      {group.groups ? caseGroups(group.groups, 4) : caseRows(group.cases)}
+    </section>;
+  });
   const why = model?.rationale;
   const notes = text.moreNotes as { excused: string | null; met: string | null; patients: NotePart[] | null };
   const parts = (items: NotePart[]) => items.map((part, index) => part.open
@@ -139,17 +154,12 @@ export function KoStoryView({ objectName, paths, read, onClose, onOpenCases, onO
       <header><div><span>{L.listKicker}</span><h2 id="ko-story-list-title">{list.heading}</h2></div><button type="button" onClick={() => setOverlay(null)} aria-label={L.closeList}>×</button></header>
       <div className="storyListBody" ref={listBodyRef}>
         <p className="storyLine"><button type="button" className="storyLink storyBack" onClick={() => setOverlay(null)}>{L.backToStory}</button></p>
-        <p className="storyLegend">{list.legend}</p>
+        {list.legend && <p className="storyLegend">{list.legend}</p>}
+        {list.note && <p className="storyDescriptionsNote storyListNote">{list.note}</p>}
         {list.descriptionsNote && <p className="storyDescriptionsNote">{list.descriptionsNote}</p>}
         {list.reasons && <p className="storyReasons">{list.reasons}</p>}
         {list.walkthrough && onOpenExclusions && <p className="storyLine"><button type="button" className="storyLink" onClick={onOpenExclusions}>{list.walkthrough}</button></p>}
-        {list.groups
-          ? list.groups.map((group) => <section key={group.key ?? "other"} className="storyCaseGroup" aria-label={group.heading}>
-            <h3>{group.heading}</h3>
-            {group.line && <p className="storyCaseGroupLine">{group.line}</p>}
-            {caseRows(group.cases)}
-          </section>)
-          : caseRows(list.cases)}
+        {list.groups ? caseGroups(list.groups, 3) : caseRows(list.cases)}
       </div>
     </section></div>}
     {overlay?.kind === "rationale" && why && <div className="koOverviewBackdrop storyOverlay" role="presentation"><section className="koOverviewDialog storyListDialog" role="dialog" aria-modal="true" aria-labelledby="ko-story-rationale-title">

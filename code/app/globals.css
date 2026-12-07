@@ -2438,6 +2438,13 @@ button.storyStepCard:hover, button.storyStepCard:focus-visible { border-color: #
 .storyCaseGroup { display: flex; flex-direction: column; margin-top: 10px; }
 .storyCaseGroup > h3 { margin: 0; color: #1d1d1f; font-size: 15px; font-weight: 650; line-height: 1.35; }
 .storyCaseGroupLine { margin: 4px 0 0; color: #6e6e73; font-size: 13px; line-height: 1.45; }
+/* A group's line is the KO's own plain line; its CQL lines follow in the grey cite style. */
+.storyCaseGroupLine cite { color: #8e8e93; font-style: normal; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+/* The 110 list: "Passed" and "Did not pass", each holding its own list's groups. */
+.storyCaseGroup > h4 { margin: 0; color: #1d1d1f; font-size: 14px; font-weight: 650; line-height: 1.35; }
+.storyCaseGroup .storyCaseGroup { margin-top: 14px; }
+/* A stay listed under more than one part says which other. */
+.storyCaseAlso { color: #6e6e73; font-size: 12px; }
 .storyCaseDescription { margin-top: 2px !important; color: #6e6e73; font-size: 12px; line-height: 1.4; }
 /* The whole row opens the case: the row's own button reaches over it; hover and keyboard focus light the row. */
 .storyCaseLinked { position: relative; cursor: pointer; }

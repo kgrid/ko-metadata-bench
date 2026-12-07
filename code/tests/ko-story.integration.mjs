@@ -5,6 +5,7 @@ import { inflateSync } from "fflate";
 import { installEmbeddedText } from "../app/embedded-text.js";
 import * as X from "../app/ko-story.js";
 import * as Roles from "../app/ko-roles.js";
+import { storyRun } from "../app/fhir-case-explorer.js";
 
 // CMS108-data checks for the "Start here" story (run by npm run test:regression, not inside the workshop fixture).
 // The totals are recomputed here straight from the embedded files, independently of app/ko-story.js.
@@ -153,7 +154,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       assert.equal(lists[bucket].groups.reduce((total, group) => total + group.count, 0), lists[bucket].cases.length, bucket);
       assert.deepEqual(lists[bucket].groups.flatMap((group) => group.cases.map((entry) => entry.id)).sort(), lists[bucket].cases.map((entry) => entry.id).sort(), bucket);
       assert.equal(lists[bucket].legend, "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
-      assert.equal(lists[bucket].descriptionsNote, "Descriptions are CMS's own words.");
+      assert.equal(lists[bucket].descriptionsNote, "Under each patient, in grey: CMS's test name and description, in CMS's own words.");
     }
     // #96 sits in its own prefix's group in both lists it has a stay in; #128 is in the DENEXPass group with its title as written.
     const groupOf = (bucket, number) => lists[bucket].groups.find((group) => group.cases.some((entry) => entry.label.startsWith(`#${number} `)))?.key;
@@ -203,6 +204,99 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     assert.equal(list.groups.reduce((total, group) => total + group.count, 0), checked.size, "group counts add up to the list's patients");
     const checkedStays = list.groups.map((group) => Number(group.line.match(/(\d+) checked:/)[1]));
     assert.equal(checkedStays.reduce((total, value) => total + value, 0), 110, "and the stays in the group lines add up to 110");
+  });
+
+  test(`${name}: with the KO's recorded run, 28 and 77 are grouped by what held each stay; the counts reconcile`, () => {
+    const model = X.buildStoryModel(paths, readFile), run = storyRun(paths, readFile);
+    const why = JSON.parse(readFile(run.file));
+    const roles = JSON.parse(readFile(paths.find((path) => /(^|\/)library-roles\.json$/.test(path))));
+    // Each short label is keyed by the part's name in the recorded run, and each part has the KO's own plain line.
+    const labels = X.MEASURE_WORDING.CMS108FHIRVTEProphylaxis.partLabels;
+    const plainOf = new Map([...roles.walkthrough.exclusions, ...roles.numeratorPaths.paths].map((part) => [part.name, part]));
+    const LABELS = {
+      setAsideBy: [["Encounter Less Than 2 Days", "Stay under 2 calendar days"], ["Encounter With ICU Location Stay 1 Day Or More", "Early intensive care"], ["Encounter With Principal Diagnosis Of Mental Disorder Or Stroke", "Main diagnosis of stroke or a mental health condition"], ["Encounter With Principal Procedure Of Selected Surgery", "Certain surgeries"], ["Encounter With Intervention Comfort Measures From Day Of Start Of Hospitalization To Day After Admission", "Comfort care by the day after admission"], ["Encounter With Intervention Comfort Measures On Day Of Or Day After Procedure", "Comfort care after anesthesia"]],
+      passedBy: [["Encounter With VTE Prophylaxis Received From Day Of Start Of Hospitalization To Day After Admission Or Procedure", "Prevention given in time"], [why.parts.passedBy.parts[1].name, "Oral factor Xa blood thinner with a qualifying condition"], ["Encounter With Low Risk For VTE Or Anticoagulant Administered", "Low clot risk, INR above 3.0, or certain strong blood thinners"], ["Encounter With No VTE Prophylaxis Due To Medical Reason", "Medical reason recorded"], ["Encounter With No VTE Prophylaxis Due To Patient Refusal", "Patient refused"]],
+    };
+    assert.match(why.parts.passedBy.parts[1].name, /^"Encounter With Medication Oral Factor Xa Inhibitor Administered On Day Of Or Day After Admission Or Procedure" intersect /);
+    for (const [key, pairs] of Object.entries(LABELS)) {
+      assert.deepEqual(why.parts[key].parts.map((part) => part.name), pairs.map(([part]) => part), key);
+      for (const [part, label] of pairs) { assert.equal(labels[part], label, part); assert.ok(plainOf.get(part)?.plain, `${part} has the KO's plain line`); }
+    }
+    assert.equal(Object.keys(labels).length, 11);
+    const excused = X.storyList(model, "excused", run), met = X.storyList(model, "met", run);
+    const cite = (part) => plainOf.get(part).definedAt;
+    assert.deepEqual(excused.groups.map((group) => [group.heading, group.cite]), [
+      ["Stay under 2 calendar days: 2", "main:83-85"], ["Early intensive care: 2", "main:87-94"], ["Main diagnosis of stroke or a mental health condition: 3", "main:96-100"],
+      ["Certain surgeries: 9", "main:102-110"], ["Comfort care by the day after admission: 10", "main:131-134"], ["Comfort care after anesthesia: 3", "main:121-129"],
+      ["Set aside in CMS's answer key; missed by our run: 1", "src/cli/known-limitations.json:18"],
+    ]);
+    assert.deepEqual(met.groups.map((group) => [group.heading, group.cite]), [
+      ["Prevention given in time: 21", "main:170-185"], ["Oral factor Xa blood thinner with a qualifying condition: 10", "main:138-142"],
+      ["Low clot risk, INR above 3.0, or certain strong blood thinners: 19", "main:236-238"], ["Medical reason recorded: 10", "main:284-290"], ["Patient refused: 18", "main:404-406"],
+    ]);
+    for (const [group, [part]] of excused.groups.slice(0, 6).map((group, index) => [group, LABELS.setAsideBy[index]])) assert.deepEqual([group.line, group.cite], [plainOf.get(part).plain, cite(part)]);
+    for (const [group, [part]] of met.groups.map((group, index) => [group, LABELS.passedBy[index]])) assert.deepEqual([group.line, group.cite], [plainOf.get(part).plain, cite(part)]);
+    // #128: the answer key sets it aside, the run doesn't; its line is the KO's declared reason, quoted.
+    const known = JSON.parse(readFile("src/cli/known-limitations.json")).terminologies["cms-cutoff"].known_mismatches;
+    assert.deepEqual(excused.groups.at(-1).cases.map((row) => row.number), [128]);
+    assert.equal(excused.groups.at(-1).line, known.find((item) => item.case_number === 128).reason);
+    assert.ok(readFile("src/cli/known-limitations.json").split("\n")[17].includes(JSON.stringify(excused.groups.at(-1).line)), "line 18 holds the reason");
+    // The counts reconcile: 29 under the reasons = 27 stays + 2 under two; with #128, 28. 78 under the ways = 77 + 1.
+    assert.equal(excused.note, "Grouped by which of the 6 reasons set each stay aside, as the run recorded it. 2 stays set aside by more than one reason appear under each, so the counts below add up to 29 for 27 stays. The last group holds 1 more stay: 28 in all.");
+    assert.equal(met.note, "Grouped by which of the 5 ways to pass each stay met, as the run recorded it. 1 stay that passed more than one way appears under each, so the counts below add up to 78 for 77 stays.");
+    assert.equal(excused.cases.length, 28);
+    assert.equal(met.cases.length, 77);
+    assert.equal(excused.groups.slice(0, 6).reduce((total, group) => total + group.count, 0), 29);
+    assert.equal(met.groups.reduce((total, group) => total + group.count, 0), 78);
+    // Every row is a stay the recorded run names, under each part it lists, and nowhere else; "also" names the others.
+    const recorded = new Map(why.cases.flatMap((entry) => entry.stays.map((stay) => [stay.stay, { ...stay, case_id: entry.case_id }])));
+    for (const [list, key, pairs, groups] of [[excused, "setAsideBy", LABELS.setAsideBy, excused.groups.slice(0, 6)], [met, "passedBy", LABELS.passedBy, met.groups]]) {
+      groups.forEach((group, index) => {
+        const part = pairs[index][0];
+        for (const row of group.cases) {
+          const stay = recorded.get(row.stay);
+          assert.equal(stay.case_id, row.id, row.lead);
+          assert.ok(stay[key].includes(part), `${row.lead} is held by ${part}`);
+          const others = stay[key].filter((other) => other !== part).map((other) => labels[other]);
+          assert.equal(row.also, others.length ? `also: ${others.join("; ")}` : null, row.lead);
+        }
+        const expected = [...recorded.values()].filter((stay) => stay[key].includes(part) && (key === "setAsideBy" || !stay.populations["denominator-exclusion"])).map((stay) => stay.stay).sort();
+        assert.deepEqual(group.cases.map((row) => row.stay).sort(), expected, group.heading);
+      });
+      assert.equal(new Set(list.cases.map((row) => row.stay).filter(Boolean)).size, list.cases.filter((row) => row.stay).length);
+    }
+    const alsoRows = (list) => list.groups.flatMap((group) => group.cases.filter((row) => row.also).map((row) => `${group.label} | ${row.lead} | ${row.also}`));
+    assert.deepEqual(alsoRows(excused), [
+      "Comfort care by the day after admission | Test patient #32 · 1 stay | also: Comfort care after anesthesia",
+      "Comfort care by the day after admission | Test patient #136 · 1 stay | also: Comfort care after anesthesia",
+      "Comfort care after anesthesia | Test patient #32 · 1 stay | also: Comfort care by the day after admission",
+      "Comfort care after anesthesia | Test patient #136 · 1 stay | also: Comfort care by the day after admission",
+    ]);
+    assert.deepEqual(alsoRows(met), [
+      "Prevention given in time | Test patient #96 · stay 2 of 2, 2026-11-01 to 2026-11-26 | also: Low clot risk, INR above 3.0, or certain strong blood thinners",
+      "Low clot risk, INR above 3.0, or certain strong blood thinners | Test patient #96 · stay 2 of 2, 2026-11-01 to 2026-11-26 | also: Prevention given in time",
+    ]);
+    // Patients with two stays say which stay, by its dates in the records.
+    const twoStays = [excused, met].flatMap((list) => list.cases.filter((row) => /stay \d of/.test(row.lead)).map((row) => row.lead)).sort();
+    assert.deepEqual(twoStays, ["Test patient #95 · stay 1 of 2, 2026-04-01 to 2026-04-05", "Test patient #95 · stay 2 of 2, 2026-11-01 to 2026-11-26", "Test patient #96 · stay 2 of 2, 2026-11-01 to 2026-11-26", "Test patient #97 · stay 1 of 2, 2026-04-01 to 2026-04-05", "Test patient #97 · stay 2 of 2, 2026-11-01 to 2026-11-26"]);
+    // Did not pass and never qualify keep their test-name groups, with the line about what the run can't show.
+    for (const bucket of ["notMet", "outside"]) {
+      const list = X.storyList(model, bucket, run), plain = X.storyList(model, bucket);
+      assert.equal(list.note, "The run shows which rules held, not why the others didn't.");
+      assert.deepEqual(list.groups.map((group) => group.heading), plain.groups.map((group) => group.heading));
+    }
+    assert.deepEqual(X.storyList(model, "notMet", run).groups.map((group) => group.heading), ["Testing who's in the measure (IPPass): 3", "Testing the set-aside rules (DENEXFail): 12", "Testing the ways to pass (NUMERPass): 1", "Testing the ways to pass (NUMERFail): 15"]);
+    // The 7 that never qualify: numbers read straight from the MeasureReports (initial population 0).
+    const neverIn = paths.filter((path) => /^test\/cases\/[^/]+\/MeasureReport-[^/]+\.json$/.test(path)).map((path) => [path.split("/")[2], JSON.parse(readFile(path))])
+      .filter(([, report]) => report.group[0].population.find((item) => item.code.coding[0].code === "initial-population").count === 0).map(([id]) => model.buckets.find((item) => item.id === id).number).sort((a, b) => a - b);
+    assert.equal(neverIn.length, 7);
+    assert.deepEqual(X.storyList(model, "outside", run).cases.map((row) => row.lead), neverIn.map((number) => `Test patient #${number} · no stay in the measure`));
+    // 110: passed (grouped as the 77 list) and did not pass (grouped as the 33 list).
+    const checked = X.storyList(model, "checked", run);
+    assert.deepEqual(checked.groups.map((group) => [group.heading, group.groups.map((inner) => inner.heading)]), [
+      ["Passed: 77", met.groups.map((group) => group.heading)],
+      ["Did not pass: 33", X.storyList(model, "notMet", run).groups.map((group) => group.heading)],
+    ]);
   });
 
   test(`${name}: the result bar and the card sentence, from the counts; every 70% says "test patients" in the same line`, () => {

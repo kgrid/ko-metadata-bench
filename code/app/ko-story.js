@@ -28,6 +28,21 @@ export const STORY_LABELS = Object.freeze({
   // Once a list is grouped by test name, the group headings carry the meaning and the legend is one line.
   legendShort: "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.",
   otherTests: "Other tests",
+  // A list's rows lead with a plain line built from the data; CMS's test name and description sit under it in grey.
+  patient: "Test patient",
+  noNumber: "(no number)",
+  noStay: "no stay in the measure",
+  stayOf: "stay {place} of {stays}",
+  also: "also:",
+  // Lists grouped by what the KO's recorded run says held each stay (numbers computed).
+  byReasons: "Grouped by which of the {n} reasons set each stay aside, as the run recorded it.",
+  byWays: "Grouped by which of the {n} ways to pass each stay met, as the run recorded it.",
+  overlapAside: "{m} set aside by more than one reason {appear} under each, so the counts below add up to {sum} for {named} stays.",
+  overlapPassed: "{m} that passed more than one way {appear} under each, so the counts below add up to {sum} for {named} stays.",
+  missedLine: "The last group holds {k}: {total} in all.",
+  // The 110 list, in two halves.
+  passedHalf: "Passed",
+  notPassedHalf: "Did not pass",
   result: "Result:",
   openInFhirData: "Open in FHIR DATA",
   rationaleKicker: "Measure rationale",
@@ -71,7 +86,25 @@ export const MEASURE_WORDING = Object.freeze({
     metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
     answerKey: "CMS's answer key, on test patients",
     // The Story's lists: one line above the rows, and a row's note when its title spells the test-name prefix another way.
-    descriptionsNote: "Descriptions are CMS's own words.",
+    descriptionsNote: "Under each patient, in grey: CMS's test name and description, in CMS's own words.",
+    // Short labels for the run's parts, keyed by the part's name in the KO's recorded run (why_repo_valuesets.json).
+    // Each heads a group; the KO's own plain line (library-roles.json) sits under it in grey with its cite.
+    partLabels: Object.freeze({
+      "Encounter Less Than 2 Days": "Stay under 2 calendar days",
+      "Encounter With ICU Location Stay 1 Day Or More": "Early intensive care",
+      "Encounter With Principal Diagnosis Of Mental Disorder Or Stroke": "Main diagnosis of stroke or a mental health condition",
+      "Encounter With Principal Procedure Of Selected Surgery": "Certain surgeries",
+      "Encounter With Intervention Comfort Measures From Day Of Start Of Hospitalization To Day After Admission": "Comfort care by the day after admission",
+      "Encounter With Intervention Comfort Measures On Day Of Or Day After Procedure": "Comfort care after anesthesia",
+      "Encounter With VTE Prophylaxis Received From Day Of Start Of Hospitalization To Day After Admission Or Procedure": "Prevention given in time",
+      "\"Encounter With Medication Oral Factor Xa Inhibitor Administered On Day Of Or Day After Admission Or Procedure\" intersect (\"Encounter With Prior Or Present Diagnosis Of Atrial Fibrillation Or Prior Diagnosis Of VTE\" union \"Encounter With Prior Or Present Procedure Of Hip Or Knee Replacement Surgery\")": "Oral factor Xa blood thinner with a qualifying condition",
+      "Encounter With Low Risk For VTE Or Anticoagulant Administered": "Low clot risk, INR above 3.0, or certain strong blood thinners",
+      "Encounter With No VTE Prophylaxis Due To Medical Reason": "Medical reason recorded",
+      "Encounter With No VTE Prophylaxis Due To Patient Refusal": "Patient refused",
+    }),
+    // A stay CMS's answer key puts in this list but the run does not; its reason is the KO's declared known difference.
+    missedByRun: Object.freeze({ excused: "Set aside in CMS's answer key; missed by our run", met: "Passed in CMS's answer key; missed by our run" }),
+    runNote: "The run shows which rules held, not why the others didn't.",
     titleSpelling: "CMS's title spells it {prefix}.",
     // The card's result sentence ({patients}, {met}, {checked}, {rate} are computed).
     resultLine: "On CMS's {patients} test patients: {met} of {checked} checked stays passed ({rate}).",
@@ -87,7 +120,7 @@ export const MEASURE_WORDING = Object.freeze({
 export const GENERIC_WORDING = Object.freeze({
   context: null, contextSource: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
-  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Descriptions are the test cases' own words.", titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
+  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Under each patient, in grey: the test case's name and description, in its own words.", partLabels: null, missedByRun: null, runNote: null, titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
 });
 
@@ -477,6 +510,80 @@ export function shownGroups(groups, shown, searching) {
   }).filter((group) => group.items.length);
 }
 
+// The run's stays for one case, when they say the same as the answer key's counts (set aside, passed, did not
+// pass); otherwise null. A stay both set aside and passed, or a part list that disagrees with its result, is refused.
+function runStays(run, item) {
+  const stays = run?.byCase?.get(item.id);
+  if (!Array.isArray(stays)) return null;
+  const tally = { excused: 0, met: 0, notMet: 0 };
+  for (const stay of stays) {
+    const pop = stay.populations ?? {};
+    const aside = pop["denominator-exclusion"] === true, passed = pop.numerator === true;
+    if (aside && passed) return null;
+    if (aside !== (stay.setAsideBy?.length > 0) || passed !== (stay.passedBy?.length > 0)) return null;
+    tally[aside ? "excused" : passed ? "met" : "notMet"] += 1;
+  }
+  return ["excused", "met", "notMet"].every((key) => tally[key] === item.counts[key]) ? stays : null;
+}
+
+// "stay 2 of 2, 2026-11-01 to 2026-11-26": a stay's place among the patient's stays, by start date, when the
+// records give every stay's start date; otherwise null.
+function stayLead(run, item, stayKey) {
+  const dates = item.stays > 1 ? run?.dates?.(item.id) : null;
+  if (!dates) return null;
+  const order = [...dates.entries()].filter(([, day]) => day.start).sort((a, b) => a[1].start.localeCompare(b[1].start)).map(([key]) => key);
+  const place = order.indexOf(stayKey) + 1, day = dates.get(stayKey);
+  if (!place || order.length !== item.stays) return null;
+  return `${STORY_LABELS.stayOf.replace("{place}", String(place)).replace("{stays}", String(item.stays))}, ${day.start}${day.end ? ` to ${day.end}` : ""}`;
+}
+
+// A list grouped by the parts the run says held each stay ("excused": the set-aside reasons; "met": the ways to
+// pass), each under the measure's short label with the KO's plain line and cite. A stay held by more than one part
+// is listed under each and marked "also: …". A stay the answer key puts here but the run does not goes in a last
+// group with the KO's declared reason. Null (the list keeps its test-name groups) when the run, a short label, a
+// plain line or a declared reason is missing: nothing is guessed.
+function partGroups(model, bucket, cases, rowOf, run) {
+  const labels = model.wording.partLabels, missedHeading = model.wording.missedByRun?.[bucket];
+  const parts = bucket === "excused" ? run?.setAsideParts : run?.passedParts;
+  const key = bucket === "excused" ? "setAsideBy" : "passedBy", pop = bucket === "excused" ? "denominator-exclusion" : "numerator";
+  if (!labels || !Array.isArray(parts) || !parts.length || !parts.every((part) => labels[part] && run.label(part)?.cite)) return null;
+  const named = [], missed = [];
+  for (const item of cases) {
+    const stays = runStays(run, item);
+    if (!stays) {
+      const known = run.knownMisses?.get(item.id);
+      if (!known || !missedHeading) return null;
+      missed.push({ item, known });
+      continue;
+    }
+    for (const stay of stays) {
+      if (stay.populations?.[pop] !== true || (bucket === "met" && stay.populations?.["denominator-exclusion"] === true)) continue;
+      named.push({ item, stay: stay.stay, held: stay[key] });
+    }
+  }
+  if (named.some(({ held }) => held.some((part) => !parts.includes(part)))) return null;
+  const stayCount = (list) => list.reduce((total, { item }) => total + item.counts[bucket], 0);
+  const row = ({ item, stay }, also) => ({ ...rowOf(item), stay, lead: [rowOf(item).leadName, stayLead(run, item, stay) ?? (item.stays === 1 ? "1 stay" : null)].filter(Boolean).join(" · "), result: null, also });
+  const groups = parts.map((part) => {
+    const members = named.filter(({ held }) => held.includes(part)).sort((a, b) => (a.item.number ?? Infinity) - (b.item.number ?? Infinity));
+    const { text, cite } = run.label(part);
+    const others = (held) => held.filter((other) => other !== part).map((other) => labels[other]);
+    return { key: part, heading: `${labels[part]}: ${members.length}`, label: labels[part], line: text, cite, count: members.length, cases: members.map((entry) => row(entry, others(entry.held).length ? `${STORY_LABELS.also} ${others(entry.held).join("; ")}` : null)) };
+  });
+  if (missed.length) {
+    const one = new Set(missed.map(({ known }) => `${known.reason}|${known.source}`)).size === 1;
+    groups.push({ key: "missedByRun", heading: `${missedHeading}: ${stayCount(missed)}`, label: missedHeading, line: one ? missed[0].known.reason : null, cite: one ? missed[0].known.source : null, count: stayCount(missed),
+      cases: missed.map(({ item }) => ({ ...rowOf(item), stay: null, lead: [rowOf(item).leadName, plural(item.stays, "stay", "stays")].join(" · "), result: null, also: null })) });
+  }
+  const multi = named.filter(({ held }) => held.length > 1).length, sum = groups.slice(0, parts.length).reduce((total, group) => total + group.count, 0);
+  const note = [
+    (bucket === "excused" ? STORY_LABELS.byReasons : STORY_LABELS.byWays).replace("{n}", String(parts.length)),
+    multi ? (bucket === "excused" ? STORY_LABELS.overlapAside : STORY_LABELS.overlapPassed).replace("{m}", plural(multi, "stay", "stays")).replace("{appear}", multi === 1 ? "appears" : "appear").replace("{sum}", String(sum)).replace("{named}", String(named.length)) : null,
+    missed.length ? STORY_LABELS.missedLine.replace("{k}", plural(stayCount(missed), "more stay", "more stays")).replace("{total}", String(named.length + stayCount(missed))) : null,
+  ].filter(Boolean).join(" ");
+  return { groups, note, stays: named.length + stayCount(missed) };
+}
+
 // True when every stay of the case landed where its prefix says it should.
 function landsAsExpected(item, prefix) {
   const expected = EXPECTED_LISTS[prefix.key];
@@ -485,7 +592,8 @@ function landsAsExpected(item, prefix) {
 
 // The lists the Story opens: one per bucket, plus "checked" (passed and did not pass together, the fraction's 110).
 export const LISTS = Object.freeze([...BUCKETS, "checked"]);
-export function storyList(model, bucket) {
+/** @param {any} model @param {string} bucket @param {any} [run] the KO's recorded run (storyRun in fhir-case-explorer.js), or null */
+export function storyList(model, bucket, run = null) {
   if (!model?.buckets || !LISTS.includes(bucket)) return null;
   const own = (item) => (bucket === "checked" ? item.counts.met + item.counts.notMet : item.counts[bucket]);
   const cases = model.buckets.filter((item) => own(item) > 0);
@@ -503,10 +611,16 @@ export function storyList(model, bucket) {
   const rows = cases.map((item) => {
     const prefix = testPrefix(item.title);
     const plain = prefix && item.stays <= 1 && landsAsExpected(item, prefix);
+    const leadName = `${STORY_LABELS.patient} ${item.number === null ? STORY_LABELS.noNumber : `#${item.number}`}`;
     return {
       id: item.id,
       number: item.number,
       label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`,
+      leadName,
+      lead: `${leadName} · ${item.stays === 0 ? STORY_LABELS.noStay : plural(item.stays, "stay", "stays")}`,
+      title: item.title || "(no title in README.txt)",
+      stay: null,
+      also: null,
       description: item.description,
       result: plain ? null : caseResult(item, bucket),
       spelling: prefix && prefix.written !== prefix.key ? model.wording.titleSpelling?.replace("{prefix}", prefix.written) ?? null : null,
@@ -533,7 +647,7 @@ export function storyList(model, bucket) {
     }
     return { key, heading: `${name}: ${members.length}`, line, count: members.length, cases: members };
   }) ?? null;
-  return {
+  const base = {
     bucket,
     heading,
     backLabel: `${STORY_LABELS.backTo} ${short}`,
@@ -542,8 +656,30 @@ export function storyList(model, bucket) {
     descriptionsNote: rows.some((row) => row.description) ? model.wording.descriptionsNote ?? null : null,
     walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,
     reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
+    // One grey line above the groups: how they were made, and how their counts add up.
+    note: null,
     cases: rows,
     groups,
+  };
+  const rowOf = (item) => rows.find((row) => row.id === item.id);
+  // 28 set aside and 77 passed: grouped by what held each stay, when the run says so for every stay.
+  if (bucket === "excused" || bucket === "met") {
+    const byParts = partGroups(model, bucket, cases, rowOf, run);
+    if (!byParts || byParts.stays !== stays) return base;
+    const unique = new Map(byParts.groups.flatMap((group) => group.cases).map((row) => [`${row.id}|${row.stay}`, row]));
+    return { ...base, legend: null, note: byParts.note, cases: [...unique.values()], groups: byParts.groups };
+  }
+  // Did not pass, never qualify: the run can't say why a rule didn't hold, so these keep their test-name groups.
+  if (bucket === "notMet" || bucket === "outside") return { ...base, note: run && model.wording.runNote ? model.wording.runNote : null };
+  // 110 checked: passed and did not pass, each grouped as its own list is.
+  const met = storyList(model, "met", run), notMet = storyList(model, "notMet", run);
+  if (!run || !met?.note || !notMet?.groups || met.stays + notMet.stays !== stays) return base;
+  return {
+    ...base,
+    groups: [
+      { key: "met", heading: `${STORY_LABELS.passedHalf}: ${met.stays}`, label: STORY_LABELS.passedHalf, line: met.note, cite: null, count: met.stays, cases: [], groups: met.groups },
+      { key: "notMet", heading: `${STORY_LABELS.notPassedHalf}: ${notMet.stays}`, label: STORY_LABELS.notPassedHalf, line: notMet.note, cite: null, count: notMet.stays, cases: [], groups: notMet.groups },
+    ],
   };
 }
 

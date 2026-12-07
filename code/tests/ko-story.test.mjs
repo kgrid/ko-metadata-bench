@@ -142,7 +142,7 @@ test("each list holds the cases with a stay in that group, per stay, with case n
   assert.equal(list("met").cases[0].description, "Case one, as CMS wrote it");
   // Every title here has a test-name prefix, so the lists are grouped and the legend is one line.
   assert.equal(list("met").legend, "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
-  assert.equal(list("met").descriptionsNote, "Descriptions are the test cases' own words.");
+  assert.equal(list("met").descriptionsNote, "Under each patient, in grey: the test case's name and description, in its own words.");
   assert.equal(list("outside").descriptionsNote, null, "no description in the list, no note");
   assert.equal(list("excused").walkthrough, "See the 3 kinds of set-aside, with the exact rules");
   assert.equal(list("met").walkthrough, null);
@@ -403,4 +403,62 @@ test("cases group by test name (shared by the Story lists and FHIR DATA's case l
     ["Other tests: 1 of 1", ["Something b"]],
   ]);
   assert.deepEqual(X.shownGroups(groups, [], true), []);
+});
+
+test("with the KO's recorded run, 'set aside' and 'passed' group stays by what held them; overlaps reconcile; nothing guessed", () => {
+  const model = withMeasureName("CMS108FHIRVTEProphylaxis");
+  const labels = X.MEASURE_WORDING.CMS108FHIRVTEProphylaxis.partLabels;
+  const [short, icu] = ["Encounter Less Than 2 Days", "Encounter With ICU Location Stay 1 Day Or More"];
+  const [medical, refused] = ["Encounter With No VTE Prophylaxis Due To Medical Reason", "Encounter With No VTE Prophylaxis Due To Patient Refusal"];
+  const pops = (aside, passed) => ({ "initial-population": true, denominator: true, "denominator-exclusion": aside, numerator: passed });
+  const byCase = new Map([
+    ["c1", [{ stay: "Encounter/e1", populations: pops(false, true), setAsideBy: [], passedBy: [medical, refused] }]],
+    ["c2", [{ stay: "Encounter/a", populations: pops(false, true), setAsideBy: [], passedBy: [refused] }, { stay: "Encounter/b", populations: pops(false, false), setAsideBy: [], passedBy: [] }]],
+    ["c3", [{ stay: "Encounter/e3", populations: pops(true, false), setAsideBy: [short], passedBy: [] }]],
+    ["c4", []],
+  ]);
+  const run = (extra = {}) => ({
+    setAsideParts: [short, icu], passedParts: [medical, refused], byCase, knownMisses: new Map(),
+    label: (name) => ({ text: `Plain line for ${name}.`, cite: "main:1-2" }),
+    // #12's second stay in the run started first in the records: the run's first stay is "stay 2 of 2".
+    dates: (id) => id === "c2" ? new Map([["Encounter/a", { start: "2026-02-01", end: "2026-02-03" }], ["Encounter/b", { start: "2026-01-01", end: "2026-01-02" }]]) : null,
+    ...extra,
+  });
+  const met = X.storyList(model, "met", run());
+  // Labels come from the wording table by part name; the KO's plain line and cite sit under each.
+  assert.deepEqual(met.groups.map((group) => [group.heading, group.line, group.cite, group.cases.map((row) => [row.lead, row.also])]), [
+    [`${labels[medical]}: 1`, `Plain line for ${medical}.`, "main:1-2", [["Test patient #11 · 1 stay", `also: ${labels[refused]}`]]],
+    [`${labels[refused]}: 2`, `Plain line for ${refused}.`, "main:1-2", [["Test patient #11 · 1 stay", `also: ${labels[medical]}`], ["Test patient #12 · stay 2 of 2, 2026-02-01 to 2026-02-03", null]]],
+  ]);
+  assert.equal(met.note, "Grouped by which of the 2 ways to pass each stay met, as the run recorded it. 1 stay that passed more than one way appears under each, so the counts below add up to 3 for 2 stays.");
+  assert.equal(met.legend, null, "grouped by what held, the test-name legend is not needed");
+  assert.equal(met.cases.length, 2, "each stay once in the list's own rows");
+  assert.deepEqual(met.cases.map((row) => [row.title, row.description]), [["NUMERPass one", "Case one, as CMS wrote it"], ["NUMERPass two stays", met.cases[1].description]]);
+  // An empty part still shows, with 0; set aside works the same way.
+  assert.deepEqual(X.storyList(model, "excused", run()).groups.map((group) => group.heading), [`${labels[short]}: 1`, `${labels[icu]}: 0`]);
+  // A stay the answer key sets aside but the run does not: its own last group, with the KO's declared reason.
+  const missed = new Map(byCase); missed.set("c3", [{ stay: "Encounter/e3", populations: pops(false, false), setAsideBy: [], passedBy: [] }]);
+  const known = new Map([["c3", { reason: "A declared reason.", source: "src/cli/known.json:7" }]]);
+  const aside = X.storyList(model, "excused", run({ byCase: missed, knownMisses: known }));
+  assert.deepEqual(aside.groups.map((group) => [group.heading, group.line, group.cite]), [[`${labels[short]}: 0`, `Plain line for ${short}.`, "main:1-2"], [`${labels[icu]}: 0`, `Plain line for ${icu}.`, "main:1-2"], ["Set aside in CMS's answer key; missed by our run: 1", "A declared reason.", "src/cli/known.json:7"]]);
+  assert.equal(aside.note, "Grouped by which of the 2 reasons set each stay aside, as the run recorded it. The last group holds 1 more stay: 1 in all.");
+  // Nothing guessed: no declared reason, a part without a short label, or a part without a plain line keeps the test-name groups.
+  // (A missing reason only affects the list that stay is in.)
+  for (const [bad, buckets] of [[run({ byCase: missed }), ["excused"]], [run({ passedParts: [medical, "Unlabelled Part"], setAsideParts: [short, "Unlabelled Part"] }), ["excused", "met"]], [run({ label: (name) => ({ text: name, cite: null }) }), ["excused", "met"]]]) {
+    for (const bucket of buckets) assert.deepEqual(X.storyList(model, bucket, bad).groups.map((group) => group.key), X.storyList(model, bucket).groups.map((group) => group.key), bucket);
+  }
+  assert.equal(X.storyList(model, "met", run({ byCase: missed })).groups[0].key, medical, "the passed list is still fully named by the run");
+  // Did not pass and never qualify keep their test-name groups and say what the run can't show.
+  assert.equal(X.storyList(model, "notMet", run()).note, "The run shows which rules held, not why the others didn't.");
+  assert.equal(X.storyList(model, "notMet").note, null, "without a run, nothing is said about it");
+  assert.deepEqual(X.storyList(model, "outside", run()).cases.map((row) => row.lead), ["Test patient #14 · no stay in the measure"]);
+  // 110 checked: passed and did not pass, each grouped as its own list is.
+  const checked = X.storyList(model, "checked", run());
+  assert.deepEqual(checked.groups.map((group) => [group.heading, group.line, group.groups.map((inner) => inner.heading)]), [
+    ["Passed: 2", met.note, met.groups.map((group) => group.heading)],
+    ["Did not pass: 1", "The run shows which rules held, not why the others didn't.", X.storyList(model, "notMet").groups.map((group) => group.heading)],
+  ]);
+  // Without the run, the lists are as before.
+  assert.equal(X.storyList(model, "met").note, null);
+  assert.ok(X.storyList(model, "checked").groups.every((group) => !group.groups));
 });

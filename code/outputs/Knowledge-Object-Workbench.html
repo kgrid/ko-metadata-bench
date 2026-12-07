@@ -1064,6 +1064,26 @@ function whyIndex(paths, read) {
   };
 }
 
+// The KO's recorded per-stay run for the Story's lists: whyIndex, plus each stay's dates from the case's own
+// Encounter records (for patients with more than one stay; read only when asked). Null without a recorded run.
+function storyRun(paths, read) {
+  const index = whyIndex(paths, read);
+  if (!index) return null;
+  const cache = new Map();
+  const dates = (caseId) => {
+    if (!cache.has(caseId)) {
+      const stays = index.byCase.get(caseId);
+      const loaded = Array.isArray(stays) && stays.length > 1 ? loadCase(paths, read, caseId) : null;
+      cache.set(caseId, loaded ? new Map(stays.map((stay) => {
+        const resource = loaded.resources.find((entry) => `${entry.type}/${entry.id}` === stay.stay)?.resource;
+        return [stay.stay, { start: dayOf(resource?.period?.start), end: dayOf(resource?.period?.end) }];
+      })) : null);
+    }
+    return cache.get(caseId);
+  };
+  return { ...index, dates };
+}
+
 const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
 
 // "None of the 6 reasons applied": the sentence, split around the words that open the full list (the run's own
@@ -1434,7 +1454,7 @@ function caseFacts(loaded, lists = new Map()) {
   }
   return facts;
 }
-return Object.freeze({ FHIR_DATA_LABELS, CODE_LIST_WORDS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, caseHeadline, WHY_WORDS, whyIndex, caseWhy, titlePrefix, prefixDisagreements, caseLabel, caseListLine, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource, codeListIndex, ageOn, caseFacts });
+return Object.freeze({ FHIR_DATA_LABELS, CODE_LIST_WORDS, POPULATION_LABELS, caseFolders, hasFhirTestCases, parseCaseIndex, loadCase, listCases, expectedOutcome, caseHeadline, WHY_WORDS, whyIndex, storyRun, caseWhy, titlePrefix, prefixDisagreements, caseLabel, caseListLine, filterCases, calendarDaysAsWritten, typeOrder, caseSummary, resourceInventory, resourceKey, resourceHeadline, readableFields, resourceReferences, findResource, codeListIndex, ageOn, caseFacts });
 })();
 /* FHIR_CASE_EXPLORER_END */
 /* KO_CONFIG_EXPLORER_START */
@@ -2062,6 +2082,21 @@ const STORY_LABELS = Object.freeze({
   // Once a list is grouped by test name, the group headings carry the meaning and the legend is one line.
   legendShort: "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.",
   otherTests: "Other tests",
+  // A list's rows lead with a plain line built from the data; CMS's test name and description sit under it in grey.
+  patient: "Test patient",
+  noNumber: "(no number)",
+  noStay: "no stay in the measure",
+  stayOf: "stay {place} of {stays}",
+  also: "also:",
+  // Lists grouped by what the KO's recorded run says held each stay (numbers computed).
+  byReasons: "Grouped by which of the {n} reasons set each stay aside, as the run recorded it.",
+  byWays: "Grouped by which of the {n} ways to pass each stay met, as the run recorded it.",
+  overlapAside: "{m} set aside by more than one reason {appear} under each, so the counts below add up to {sum} for {named} stays.",
+  overlapPassed: "{m} that passed more than one way {appear} under each, so the counts below add up to {sum} for {named} stays.",
+  missedLine: "The last group holds {k}: {total} in all.",
+  // The 110 list, in two halves.
+  passedHalf: "Passed",
+  notPassedHalf: "Did not pass",
   result: "Result:",
   openInFhirData: "Open in FHIR DATA",
   rationaleKicker: "Measure rationale",
@@ -2105,7 +2140,25 @@ const MEASURE_WORDING = Object.freeze({
     metReasons: "Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.",
     answerKey: "CMS's answer key, on test patients",
     // The Story's lists: one line above the rows, and a row's note when its title spells the test-name prefix another way.
-    descriptionsNote: "Descriptions are CMS's own words.",
+    descriptionsNote: "Under each patient, in grey: CMS's test name and description, in CMS's own words.",
+    // Short labels for the run's parts, keyed by the part's name in the KO's recorded run (why_repo_valuesets.json).
+    // Each heads a group; the KO's own plain line (library-roles.json) sits under it in grey with its cite.
+    partLabels: Object.freeze({
+      "Encounter Less Than 2 Days": "Stay under 2 calendar days",
+      "Encounter With ICU Location Stay 1 Day Or More": "Early intensive care",
+      "Encounter With Principal Diagnosis Of Mental Disorder Or Stroke": "Main diagnosis of stroke or a mental health condition",
+      "Encounter With Principal Procedure Of Selected Surgery": "Certain surgeries",
+      "Encounter With Intervention Comfort Measures From Day Of Start Of Hospitalization To Day After Admission": "Comfort care by the day after admission",
+      "Encounter With Intervention Comfort Measures On Day Of Or Day After Procedure": "Comfort care after anesthesia",
+      "Encounter With VTE Prophylaxis Received From Day Of Start Of Hospitalization To Day After Admission Or Procedure": "Prevention given in time",
+      "\"Encounter With Medication Oral Factor Xa Inhibitor Administered On Day Of Or Day After Admission Or Procedure\" intersect (\"Encounter With Prior Or Present Diagnosis Of Atrial Fibrillation Or Prior Diagnosis Of VTE\" union \"Encounter With Prior Or Present Procedure Of Hip Or Knee Replacement Surgery\")": "Oral factor Xa blood thinner with a qualifying condition",
+      "Encounter With Low Risk For VTE Or Anticoagulant Administered": "Low clot risk, INR above 3.0, or certain strong blood thinners",
+      "Encounter With No VTE Prophylaxis Due To Medical Reason": "Medical reason recorded",
+      "Encounter With No VTE Prophylaxis Due To Patient Refusal": "Patient refused",
+    }),
+    // A stay CMS's answer key puts in this list but the run does not; its reason is the KO's declared known difference.
+    missedByRun: Object.freeze({ excused: "Set aside in CMS's answer key; missed by our run", met: "Passed in CMS's answer key; missed by our run" }),
+    runNote: "The run shows which rules held, not why the others didn't.",
     titleSpelling: "CMS's title spells it {prefix}.",
     // The card's result sentence ({patients}, {met}, {checked}, {rate} are computed).
     resultLine: "On CMS's {patients} test patients: {met} of {checked} checked stays passed ({rate}).",
@@ -2121,7 +2174,7 @@ const MEASURE_WORDING = Object.freeze({
 const GENERIC_WORDING = Object.freeze({
   context: null, contextSource: null, cardSubtitle: null, cardLine: null, dialogTitle: null, dialogSubtitle: null, firstLine: null, question: null, unitLine: null, windowLine: null,
   stays: "counted", excused: "set aside", checked: "checked", met: "passed", notMet: "did not pass",
-  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Descriptions are the test cases' own words.", titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
+  excusedNote: null, metNote: null, metReasons: null, answerKey: "The answer key, on test patients", descriptionsNote: "Under each patient, in grey: the test case's name and description, in its own words.", partLabels: null, missedByRun: null, runNote: null, titleSpelling: "The title spells it {prefix}.", resultLine: "On {patients} test patients: {met} of {checked} checked passed ({rate}).", footer: null, outcomeNote: null,
   overviewCaption: null, overviewHowTo: null, logicCaption: null, logicHowTo: null,
 });
 
@@ -2511,6 +2564,80 @@ function shownGroups(groups, shown, searching) {
   }).filter((group) => group.items.length);
 }
 
+// The run's stays for one case, when they say the same as the answer key's counts (set aside, passed, did not
+// pass); otherwise null. A stay both set aside and passed, or a part list that disagrees with its result, is refused.
+function runStays(run, item) {
+  const stays = run?.byCase?.get(item.id);
+  if (!Array.isArray(stays)) return null;
+  const tally = { excused: 0, met: 0, notMet: 0 };
+  for (const stay of stays) {
+    const pop = stay.populations ?? {};
+    const aside = pop["denominator-exclusion"] === true, passed = pop.numerator === true;
+    if (aside && passed) return null;
+    if (aside !== (stay.setAsideBy?.length > 0) || passed !== (stay.passedBy?.length > 0)) return null;
+    tally[aside ? "excused" : passed ? "met" : "notMet"] += 1;
+  }
+  return ["excused", "met", "notMet"].every((key) => tally[key] === item.counts[key]) ? stays : null;
+}
+
+// "stay 2 of 2, 2026-11-01 to 2026-11-26": a stay's place among the patient's stays, by start date, when the
+// records give every stay's start date; otherwise null.
+function stayLead(run, item, stayKey) {
+  const dates = item.stays > 1 ? run?.dates?.(item.id) : null;
+  if (!dates) return null;
+  const order = [...dates.entries()].filter(([, day]) => day.start).sort((a, b) => a[1].start.localeCompare(b[1].start)).map(([key]) => key);
+  const place = order.indexOf(stayKey) + 1, day = dates.get(stayKey);
+  if (!place || order.length !== item.stays) return null;
+  return `${STORY_LABELS.stayOf.replace("{place}", String(place)).replace("{stays}", String(item.stays))}, ${day.start}${day.end ? ` to ${day.end}` : ""}`;
+}
+
+// A list grouped by the parts the run says held each stay ("excused": the set-aside reasons; "met": the ways to
+// pass), each under the measure's short label with the KO's plain line and cite. A stay held by more than one part
+// is listed under each and marked "also: …". A stay the answer key puts here but the run does not goes in a last
+// group with the KO's declared reason. Null (the list keeps its test-name groups) when the run, a short label, a
+// plain line or a declared reason is missing: nothing is guessed.
+function partGroups(model, bucket, cases, rowOf, run) {
+  const labels = model.wording.partLabels, missedHeading = model.wording.missedByRun?.[bucket];
+  const parts = bucket === "excused" ? run?.setAsideParts : run?.passedParts;
+  const key = bucket === "excused" ? "setAsideBy" : "passedBy", pop = bucket === "excused" ? "denominator-exclusion" : "numerator";
+  if (!labels || !Array.isArray(parts) || !parts.length || !parts.every((part) => labels[part] && run.label(part)?.cite)) return null;
+  const named = [], missed = [];
+  for (const item of cases) {
+    const stays = runStays(run, item);
+    if (!stays) {
+      const known = run.knownMisses?.get(item.id);
+      if (!known || !missedHeading) return null;
+      missed.push({ item, known });
+      continue;
+    }
+    for (const stay of stays) {
+      if (stay.populations?.[pop] !== true || (bucket === "met" && stay.populations?.["denominator-exclusion"] === true)) continue;
+      named.push({ item, stay: stay.stay, held: stay[key] });
+    }
+  }
+  if (named.some(({ held }) => held.some((part) => !parts.includes(part)))) return null;
+  const stayCount = (list) => list.reduce((total, { item }) => total + item.counts[bucket], 0);
+  const row = ({ item, stay }, also) => ({ ...rowOf(item), stay, lead: [rowOf(item).leadName, stayLead(run, item, stay) ?? (item.stays === 1 ? "1 stay" : null)].filter(Boolean).join(" · "), result: null, also });
+  const groups = parts.map((part) => {
+    const members = named.filter(({ held }) => held.includes(part)).sort((a, b) => (a.item.number ?? Infinity) - (b.item.number ?? Infinity));
+    const { text, cite } = run.label(part);
+    const others = (held) => held.filter((other) => other !== part).map((other) => labels[other]);
+    return { key: part, heading: `${labels[part]}: ${members.length}`, label: labels[part], line: text, cite, count: members.length, cases: members.map((entry) => row(entry, others(entry.held).length ? `${STORY_LABELS.also} ${others(entry.held).join("; ")}` : null)) };
+  });
+  if (missed.length) {
+    const one = new Set(missed.map(({ known }) => `${known.reason}|${known.source}`)).size === 1;
+    groups.push({ key: "missedByRun", heading: `${missedHeading}: ${stayCount(missed)}`, label: missedHeading, line: one ? missed[0].known.reason : null, cite: one ? missed[0].known.source : null, count: stayCount(missed),
+      cases: missed.map(({ item }) => ({ ...rowOf(item), stay: null, lead: [rowOf(item).leadName, plural(item.stays, "stay", "stays")].join(" · "), result: null, also: null })) });
+  }
+  const multi = named.filter(({ held }) => held.length > 1).length, sum = groups.slice(0, parts.length).reduce((total, group) => total + group.count, 0);
+  const note = [
+    (bucket === "excused" ? STORY_LABELS.byReasons : STORY_LABELS.byWays).replace("{n}", String(parts.length)),
+    multi ? (bucket === "excused" ? STORY_LABELS.overlapAside : STORY_LABELS.overlapPassed).replace("{m}", plural(multi, "stay", "stays")).replace("{appear}", multi === 1 ? "appears" : "appear").replace("{sum}", String(sum)).replace("{named}", String(named.length)) : null,
+    missed.length ? STORY_LABELS.missedLine.replace("{k}", plural(stayCount(missed), "more stay", "more stays")).replace("{total}", String(named.length + stayCount(missed))) : null,
+  ].filter(Boolean).join(" ");
+  return { groups, note, stays: named.length + stayCount(missed) };
+}
+
 // True when every stay of the case landed where its prefix says it should.
 function landsAsExpected(item, prefix) {
   const expected = EXPECTED_LISTS[prefix.key];
@@ -2519,7 +2646,8 @@ function landsAsExpected(item, prefix) {
 
 // The lists the Story opens: one per bucket, plus "checked" (passed and did not pass together, the fraction's 110).
 const LISTS = Object.freeze([...BUCKETS, "checked"]);
-function storyList(model, bucket) {
+/** @param {any} model @param {string} bucket @param {any} [run] the KO's recorded run (storyRun in fhir-case-explorer.js), or null */
+function storyList(model, bucket, run = null) {
   if (!model?.buckets || !LISTS.includes(bucket)) return null;
   const own = (item) => (bucket === "checked" ? item.counts.met + item.counts.notMet : item.counts[bucket]);
   const cases = model.buckets.filter((item) => own(item) > 0);
@@ -2537,10 +2665,16 @@ function storyList(model, bucket) {
   const rows = cases.map((item) => {
     const prefix = testPrefix(item.title);
     const plain = prefix && item.stays <= 1 && landsAsExpected(item, prefix);
+    const leadName = `${STORY_LABELS.patient} ${item.number === null ? STORY_LABELS.noNumber : `#${item.number}`}`;
     return {
       id: item.id,
       number: item.number,
       label: `${item.number === null ? "—" : `#${item.number}`} · ${item.title || "(no title in README.txt)"}`,
+      leadName,
+      lead: `${leadName} · ${item.stays === 0 ? STORY_LABELS.noStay : plural(item.stays, "stay", "stays")}`,
+      title: item.title || "(no title in README.txt)",
+      stay: null,
+      also: null,
       description: item.description,
       result: plain ? null : caseResult(item, bucket),
       spelling: prefix && prefix.written !== prefix.key ? model.wording.titleSpelling?.replace("{prefix}", prefix.written) ?? null : null,
@@ -2567,7 +2701,7 @@ function storyList(model, bucket) {
     }
     return { key, heading: `${name}: ${members.length}`, line, count: members.length, cases: members };
   }) ?? null;
-  return {
+  const base = {
     bucket,
     heading,
     backLabel: `${STORY_LABELS.backTo} ${short}`,
@@ -2576,8 +2710,30 @@ function storyList(model, bucket) {
     descriptionsNote: rows.some((row) => row.description) ? model.wording.descriptionsNote ?? null : null,
     walkthrough: bucket === "excused" && kinds ? `See the ${kinds} kinds of set-aside, with the exact rules` : null,
     reasons: bucket === "met" ? model.wording.metReasons ?? null : null,
+    // One grey line above the groups: how they were made, and how their counts add up.
+    note: null,
     cases: rows,
     groups,
+  };
+  const rowOf = (item) => rows.find((row) => row.id === item.id);
+  // 28 set aside and 77 passed: grouped by what held each stay, when the run says so for every stay.
+  if (bucket === "excused" || bucket === "met") {
+    const byParts = partGroups(model, bucket, cases, rowOf, run);
+    if (!byParts || byParts.stays !== stays) return base;
+    const unique = new Map(byParts.groups.flatMap((group) => group.cases).map((row) => [`${row.id}|${row.stay}`, row]));
+    return { ...base, legend: null, note: byParts.note, cases: [...unique.values()], groups: byParts.groups };
+  }
+  // Did not pass, never qualify: the run can't say why a rule didn't hold, so these keep their test-name groups.
+  if (bucket === "notMet" || bucket === "outside") return { ...base, note: run && model.wording.runNote ? model.wording.runNote : null };
+  // 110 checked: passed and did not pass, each grouped as its own list is.
+  const met = storyList(model, "met", run), notMet = storyList(model, "notMet", run);
+  if (!run || !met?.note || !notMet?.groups || met.stays + notMet.stays !== stays) return base;
+  return {
+    ...base,
+    groups: [
+      { key: "met", heading: `${STORY_LABELS.passedHalf}: ${met.stays}`, label: STORY_LABELS.passedHalf, line: met.note, cite: null, count: met.stays, cases: [], groups: met.groups },
+      { key: "notMet", heading: `${STORY_LABELS.notPassedHalf}: ${notMet.stays}`, label: STORY_LABELS.notPassedHalf, line: notMet.note, cite: null, count: notMet.stays, cases: [], groups: notMet.groups },
+    ],
   };
 }
 
@@ -2911,6 +3067,8 @@ function mountResultBars(scope){for(const root of scope.querySelectorAll(".resul
 function openKoStoryView(objectId,place=null){
   const X=KoStory,L=X.STORY_LABELS,e=escapeHtml,read=path=>overrides[key(objectId,path)];
   const model=X.buildStoryModel(filesForObject(objectId),read),text=X.storyText(model);if(!text)return;
+  // The KO's recorded per-stay run (FhirCaseExplorer.storyRun): groups the 28 and 77 lists by what held each stay.
+  const run=FhirCaseExplorer.storyRun(filesForObject(objectId),read);
   const bar=X.resultBar(model);
   // The fraction's numbers: clickable as numbers (no link text), hover and focus as the cards had.
   const fractionPart=part=>{const inner=`<strong>${e(part.number)}</strong><span>${e(part.label)}</span>`;
@@ -2949,14 +3107,17 @@ function openKoStoryView(objectId,place=null){
     layer.innerHTML=`<section class="ko-overview-dialog story-list-dialog" role="dialog" aria-modal="true" aria-labelledby="${titleId}"><header><div><span>${e(kicker)}</span><h2 id="${titleId}">${e(title)}</h2></div><button type="button" aria-label="${e(closeLabel)}">×</button></header><div class="story-list-body">${body}</div></section>`;
     layer.querySelector("header button").addEventListener("click",()=>{layer.remove();dialog.querySelector("header button").focus()});
     dialog.append(layer);layer.querySelector("header button").focus();return layer};
-  const openList=bucket=>{const list=X.storyList(model,bucket);if(!list)return null;
+  const openList=bucket=>{const list=X.storyList(model,bucket,run);if(!list)return null;
     // A row; the whole row opens the case in FHIR DATA (its button stretches over it: one real control).
-    const row=item=>`<li class="story-case story-case-linked"><div class="story-case-text"><p class="story-case-head"><strong>${e(item.label)}</strong></p>${item.description?`<p class="story-case-description">${e(item.description)}</p>`:""}${item.spelling?`<p class="story-case-description story-case-spelling">${e(item.spelling)}</p>`:""}${item.result?`<p class="story-case-part"><span>${e(L.result)}</span> ${e(item.result)}</p>`:""}</div><button type="button" class="story-link story-case-open" data-story-case="${e(item.id)}" aria-label="${e(`${L.openInFhirData}: ${item.label}`)}">${e(L.openInFhirData)}</button></li>`;
+    // Each row leads with a plain line from the data; CMS's test name and description sit under it in grey.
+    const row=item=>`<li class="story-case story-case-linked"><div class="story-case-text"><p class="story-case-head"><strong>${e(item.lead)}</strong>${item.also?` <span class="story-case-also">${e(item.also)}</span>`:""}</p><p class="story-case-description story-case-title">${e(item.title)}</p>${item.description?`<p class="story-case-description">${e(item.description)}</p>`:""}${item.spelling?`<p class="story-case-description story-case-spelling">${e(item.spelling)}</p>`:""}${item.result?`<p class="story-case-part"><span>${e(L.result)}</span> ${e(item.result)}</p>`:""}</div><button type="button" class="story-link story-case-open" data-story-case="${e(item.id)}" aria-label="${e(`${L.openInFhirData}: ${item.label}`)}">${e(L.openInFhirData)}</button></li>`;
     const rows=cases=>`<ol class="story-cases" aria-label="${e(L.listRows)}">${cases.map(row).join("")}</ol>`;
-    const layer=overlay(L.listKicker,list.heading,L.closeList,`<p class="story-line"><button type="button" class="story-link story-back" data-story-back>${e(L.backToStory)}</button></p><p class="story-legend">${e(list.legend)}</p>`+(list.descriptionsNote?`<p class="story-descriptions-note">${e(list.descriptionsNote)}</p>`:"")+(list.reasons?`<p class="story-reasons">${e(list.reasons)}</p>`:"")
+    const groupsHtml=(groups,level)=>groups.map(group=>`<section class="story-case-group" aria-label="${e(group.heading)}"><h${level}>${e(group.heading)}</h${level}>${group.line?`<p class="story-case-group-line">${e(group.line)}${group.cite?` <cite>${e(group.cite)}</cite>`:""}</p>`:""}${group.groups?groupsHtml(group.groups,4):rows(group.cases)}</section>`).join("");
+    const layer=overlay(L.listKicker,list.heading,L.closeList,`<p class="story-line"><button type="button" class="story-link story-back" data-story-back>${e(L.backToStory)}</button></p>${list.legend?`<p class="story-legend">${e(list.legend)}</p>`:""}`+(list.note?`<p class="story-descriptions-note story-list-note">${e(list.note)}</p>`:"")+(list.descriptionsNote?`<p class="story-descriptions-note">${e(list.descriptionsNote)}</p>`:"")+(list.reasons?`<p class="story-reasons">${e(list.reasons)}</p>`:"")
       +(list.walkthrough&&canExclusions?`<p class="story-line"><button type="button" class="story-link" data-story-open="exclusions">${e(list.walkthrough)}</button></p>`:"")
-      // Grouped by test name when the titles allow: a heading with its count, one grey line, then the rows.
-      +(list.groups?list.groups.map(group=>`<section class="story-case-group" aria-label="${e(group.heading)}"><h3>${e(group.heading)}</h3>${group.line?`<p class="story-case-group-line">${e(group.line)}</p>`:""}${rows(group.cases)}</section>`).join(""):rows(list.cases)),"ko-story-list-title");
+      // Groups: a heading with its count, one grey line (with its cite when the line is the KO's), then the rows or the
+      // groups inside it (the 110 list: passed and did not pass, each grouped as its own list).
+      +(list.groups?groupsHtml(list.groups,3):rows(list.cases)),"ko-story-list-title");
     layer.dataset.bucket=bucket;layer.dataset.backLabel=list.backLabel;return layer};
   const placeNow=()=>{const layer=[...dialog.querySelectorAll(".story-overlay[data-bucket]")].pop();
     return{scroll:dialog.querySelector(".story-body").scrollTop,moreOpen:dialog.querySelector("[data-story-more]")?.getAttribute("aria-expanded")==="true",
@@ -2991,7 +3152,7 @@ function openKoStoryView(objectId,place=null){
     dialog.querySelector(".story-body").scrollTop=place.scroll;
     if(place.list){const layer=openList(place.list.bucket);if(layer)layer.querySelector(".story-list-body").scrollTop=place.list.scroll}}
 }
-document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary .ko-shade-graphic.ko-shade-story{border-color:#1d1d1f;background:#1d1d1f;color:#fff}.ko-object-shade>summary .ko-shade-graphic.ko-shade-story:hover{border-color:#3a3a3c;background:#3a3a3c}.ko-object-shade>summary.has-more{display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-more::before{flex:0 0 12px}.ko-object-shade>summary.has-more strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-more .ko-shade-story{width:auto;min-width:44px;margin-left:auto}.ko-object-shade>summary .ko-shade-more{height:21px;padding:0 4px;border:0;border-radius:6px;background:none;color:#3a3a3c;font:inherit;font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}.ko-object-shade>summary .ko-shade-more:hover{color:#1d1d1f;text-decoration:underline}.ko-object-shade>summary .ko-shade-more:focus-visible{outline:2px solid #636366;outline-offset:2px}.ko-object-shade>summary .ko-shade-more-items{flex:1 0 100%;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}.ko-object-shade>summary .ko-shade-more-items[hidden]{display:none}.ko-graphic-caption{flex:0 0 auto;padding:10px 16px 0;max-width:1100px}.ko-graphic-caption p{margin:0 0 4px;color:#1d1d1f;font-size:14px;line-height:1.45}.ko-graphic-caption p+p{color:#3a3a3c;font-size:13px}.ko-graphic-caption strong{font-weight:650}.ko-graphic-caption+.ko-overview-content{height:auto}.ko-shade-doors{display:contents}.ko-object-shade>summary.has-more.has-title{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:0;padding:14px 16px 14px 32px}.ko-object-shade>summary.has-more.has-title::before{content:none}.ko-object-shade>summary.has-more.has-title strong.ko-shade-title{position:relative;flex:none;max-width:100%;min-width:0;margin:0;overflow:visible;color:#1d1d1f;font-size:17px;font-weight:650;line-height:22px;white-space:normal}.ko-object-shade>summary.has-more.has-title .ko-shade-title::before{content:"›";position:absolute;top:0;left:-16px;width:12px;height:22px;display:flex;align-items:center;justify-content:center;color:#6e6e73;font-size:18px;font-weight:400;transform:rotate(90deg);transition:transform .15s ease}.ko-object-shade:not([open])>summary.has-more.has-title .ko-shade-title::before{transform:rotate(0deg)}.ko-object-shade>summary.has-more.has-title .ko-shade-subtitle{max-width:100%;margin:4px 0 0;overflow:visible;color:#6e6e73;font-size:12px;font-weight:400;line-height:16px;white-space:normal}.ko-object-shade>summary.has-more.has-title .ko-shade-line{max-width:60ch;margin:10px 0 0;color:#3a3a3c;font-size:14px;line-height:1.4;text-wrap:pretty}.ko-object-shade>summary.has-more.has-title .ko-shade-doors{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:14px}.ko-object-shade>summary.has-more.has-title .ko-shade-graphic.ko-shade-story.ko-shade-story{margin-left:0}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items{flex:none;justify-content:flex-start;margin:4px 0 0}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items[hidden]{display:none}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items>.ko-shade-graphic.ko-shade-graphic{margin-left:0}.ko-object-shade>summary .ko-shade-line{flex:1 0 calc(100% - 16px);margin-left:16px;color:#6e6e73;font-size:12px;font-weight:400;line-height:1.4;white-space:normal}.ko-dialog-subtitle{margin:2px 0 0;color:#6e6e73;font-size:13px;font-weight:500}.story-first-line{color:#3a3a3c;font-size:14px}.story-more-block{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.story-more-toggle{padding:0;border:0;background:none;color:#1d1d1f;font:inherit;font-size:14px;font-weight:650;cursor:pointer}.story-more-toggle:hover{text-decoration:underline}.story-more-toggle:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-more{display:flex;flex-direction:column;gap:12px;padding-left:12px;border-left:3px solid #d2d2d7}.story-more[hidden]{display:none}.story-fraction{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px}.story-fraction-stack{display:inline-flex;flex-direction:column;align-items:stretch}.story-fraction-part{display:flex;align-items:baseline;gap:8px;padding:2px 8px;border:1px solid transparent;border-radius:8px;background:none;color:#1d1d1f;font:inherit;text-align:left}.story-fraction-part strong{font-size:34px;font-weight:700;line-height:1.1}button.story-fraction-part strong{text-decoration:underline dotted #6e6e73 1px;text-underline-offset:5px}.story-fraction-part span{color:#3a3a3c;font-size:15px}button.story-fraction-part{cursor:pointer}button.story-fraction-part:hover,button.story-fraction-part:focus-visible{border-color:#1d1d1f;background:#fff}button.story-fraction-part:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-fraction-rule{height:2px;margin:4px 0;background:#1d1d1f}.story-fraction-result{display:flex;flex-direction:column;gap:4px}.story-fraction-result strong{color:#1d1d1f;font-size:44px;font-weight:700;line-height:1;white-space:nowrap}.story-fraction-result small{color:#6e6e73;font-size:12px;line-height:1.35}.result-bar{display:flex;flex-direction:column;gap:6px;min-width:0;color:#1d1d1f}.result-bar-top{display:flex;flex-direction:column;gap:4px}.result-bar-top-text,.result-bar-bottom{color:#3a3a3c;font-size:13px;line-height:1.35;text-align:center}.result-bar-bracket{display:block;height:6px;border:1px solid #8e8e93}.result-bar-bracket-top{border-bottom:0}.result-bar-bracket-bottom{margin-top:8px;border-top:0}.result-bar-bottom{margin-top:4px}.result-bar-row{display:flex;align-items:flex-start;gap:24px}.result-bar-aside,.result-bar-checked{flex:1 1 0;min-width:0;display:flex;flex-direction:column}.result-bar-segments{display:flex;min-width:0}.result-bar-seg{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;margin:0;padding:0;border:0;border-radius:0;background:none;color:#1d1d1f;font:inherit;text-align:left}button.result-bar-seg{cursor:pointer}.result-bar-fill{display:block;height:44px;box-sizing:border-box}.result-bar-met .result-bar-fill{border-radius:8px 0 0 8px;background:#1d1d1f}.result-bar-not-met .result-bar-fill{border-radius:0 8px 8px 0;background:#aeaeb2}.result-bar-excused .result-bar-fill{border:1px dashed #aeaeb2;border-radius:8px;background:#e5e5ea}.result-bar-label{position:absolute;top:0;left:0;right:0;height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 8px;overflow:hidden;font-size:15px;font-weight:650;line-height:1.2;white-space:nowrap}.result-bar-met .result-bar-label{color:#fff}.result-bar-seg.is-below .result-bar-label{position:static;height:auto;justify-content:flex-start;padding:4px 0 0;overflow:visible;color:#1d1d1f;font-size:13px;white-space:normal;overflow-wrap:anywhere}.result-bar-seg.is-below .result-bar-label>span{padding:0;background:none}button.result-bar-seg:hover .result-bar-fill,button.result-bar-seg:focus-visible .result-bar-fill{box-shadow:inset 0 0 0 2px #636366}button.result-bar-seg:hover .result-bar-label>span{text-decoration:underline}button.result-bar-seg:focus-visible{outline:2px solid #636366;outline-offset:2px}@media (max-width:860px){.result-bar-row{gap:12px}}.story-see-who{margin-top:2px;color:#0058b0;font-size:12px;text-decoration:underline}button.story-step-card:hover,button.story-step-card:focus-visible{background:#f5f5f7}button.story-step-card:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-step-card.story-step-static{border-color:transparent;background:none}.story-link.story-back{font-size:13px}.fhir-back-row{flex:0 0 auto;padding:8px 28px;border-bottom:1px solid #d2d2d7;background:#fafafa}.fhir-case-header{flex-direction:column;align-items:flex-start;gap:2px}.fhir-case-header h3.fhir-headline{font-size:20px;font-weight:650;line-height:1.35}.fhir-case-code{margin:0;color:#6e6e73;font-size:12px;line-height:1.4;overflow-wrap:anywhere}.fhir-case-code code{color:inherit;font-size:11px}.ko-object-shade>summary .ko-shade-more-items>.ko-shade-graphic.ko-shade-graphic{width:auto;min-width:44px;margin-left:0}.story-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:32px 24px;max-width:1180px;width:100%;margin:0 auto;box-sizing:border-box}.story-question{margin:0;color:#1d1d1f;font-size:28px;font-weight:700;line-height:1.25}.story-steps{display:flex;align-items:flex-start;margin:0;padding:0;list-style:none}.story-step{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}.story-step::before{content:"\\2192" / "";grid-column:1;grid-row:1;align-self:center;padding-left:8px;color:#8e8e93;font-size:24px}.story-step:first-child{column-gap:0}.story-step:first-child::before{content:none}.story-step>*{grid-column:2}.story-step-card{box-sizing:border-box;width:100%;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;text-align:left}button.story-step-card{cursor:pointer}button.story-step-card:hover,button.story-step-card:focus-visible{border-color:#1d1d1f}.story-step-card strong{font-size:34px;font-weight:700;line-height:1;white-space:nowrap}.story-step-card span{color:#3a3a3c;font-size:14px;line-height:1.3}.story-step-rate .story-step-card{justify-content:center;border-color:transparent;background:none}.story-step-rate .story-step-card strong{font-size:44px}.story-note{grid-row:2;margin-top:6px;color:#6e6e73;font-size:12px;line-height:1.35}.story-line{margin:0;color:#1d1d1f;font-size:15px;line-height:1.5}.story-link{padding:0;border:0;background:none;color:#0058b0;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.story-caution{margin:0;color:#3a3a3c;font-size:14px}.story-context{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:-8px}.story-context p{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-source{font-size:12px}.story-unit{display:flex;flex-direction:column;gap:2px;margin-top:-8px}.story-window{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-step-rate{flex:0 0 auto}.story-fork{display:flex;flex-direction:column;gap:6px}.story-step-card.story-step-beside{min-height:0;padding:10px 14px;background:#f5f5f7}.story-step-card.story-step-beside strong{font-size:24px}.story-note-link{font-size:inherit}.story-overlay{z-index:510}.story-list-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:28px 24px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box}.story-legend{margin:0;color:#3a3a3c;font-size:14px;line-height:1.45}.story-reasons{margin:0;color:#1d1d1f;font-size:14px;line-height:1.45}.story-fork .story-fork-note{margin-top:-2px}.story-step-met::before{align-self:start;margin-top:31px}.story-cases{display:flex;flex-direction:column;margin:8px 0 0;padding:0;border-top:1px solid #d2d2d7;list-style:none}.story-case{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:16px;padding:12px 2px;border-bottom:1px solid #d2d2d7}.story-case-text{min-width:0}.story-case-text p{margin:0;overflow-wrap:anywhere}.story-case-head{color:#1d1d1f;font-size:15px;line-height:1.35}.story-case-text .story-case-part{margin-top:3px;color:#1d1d1f;font-size:13px;line-height:1.45}.story-case-part span{color:#6e6e73;font-weight:600}.story-case-open{font-size:13px;white-space:nowrap}.story-descriptions-note{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-case-group{display:flex;flex-direction:column;margin-top:10px}.story-case-group>h3{margin:0;color:#1d1d1f;font-size:15px;font-weight:650;line-height:1.35}.story-case-group-line{margin:4px 0 0;color:#6e6e73;font-size:13px;line-height:1.45}.story-case-text .story-case-description{margin-top:2px;color:#6e6e73;font-size:12px;line-height:1.4}.story-case-linked{position:relative;cursor:pointer}.story-case-linked .story-case-open::after{content:"";position:absolute;inset:0}.story-case-linked:hover,.story-case-linked:has(.story-case-open:focus-visible){background:#fff}.story-source-file{margin:0;color:#8e8e93;font-size:12px;overflow-wrap:anywhere}.story-rationale{margin:0;color:#1d1d1f;font-size:15px;line-height:1.55}@media (max-width:860px){.story-steps{flex-direction:column;align-items:stretch;gap:4px}.story-step,.story-step:first-child{grid-template-columns:minmax(0,1fr);column-gap:0}.story-step::before{content:"\\2193" / "";grid-column:1;grid-row:auto;justify-self:start;padding:0 0 4px 16px}.story-step>*{grid-column:1}.story-note{grid-row:auto}.story-fork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:6px;row-gap:4px}.story-fork>.story-step-card{grid-row:1}.story-fork>.story-fork-note{grid-column:1;grid-row:2;margin-top:0}.story-step-met::before{margin-top:0}.story-case{grid-template-columns:minmax(0,1fr);row-gap:6px}.story-case-open{justify-self:start}}</style>`);
+document.head.insertAdjacentHTML("beforeend",`<style>.ko-object-shade>summary .ko-shade-graphic.ko-shade-story{border-color:#1d1d1f;background:#1d1d1f;color:#fff}.ko-object-shade>summary .ko-shade-graphic.ko-shade-story:hover{border-color:#3a3a3c;background:#3a3a3c}.ko-object-shade>summary.has-more{display:flex;flex-wrap:wrap;align-items:center;column-gap:4px;row-gap:4px;padding:7px 10px}.ko-object-shade>summary.has-more::before{flex:0 0 12px}.ko-object-shade>summary.has-more strong{flex:1 0 calc(100% - 16px);min-width:0;overflow:hidden;text-overflow:ellipsis}.ko-object-shade>summary.has-more .ko-shade-story{width:auto;min-width:44px;margin-left:auto}.ko-object-shade>summary .ko-shade-more{height:21px;padding:0 4px;border:0;border-radius:6px;background:none;color:#3a3a3c;font:inherit;font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}.ko-object-shade>summary .ko-shade-more:hover{color:#1d1d1f;text-decoration:underline}.ko-object-shade>summary .ko-shade-more:focus-visible{outline:2px solid #636366;outline-offset:2px}.ko-object-shade>summary .ko-shade-more-items{flex:1 0 100%;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}.ko-object-shade>summary .ko-shade-more-items[hidden]{display:none}.ko-graphic-caption{flex:0 0 auto;padding:10px 16px 0;max-width:1100px}.ko-graphic-caption p{margin:0 0 4px;color:#1d1d1f;font-size:14px;line-height:1.45}.ko-graphic-caption p+p{color:#3a3a3c;font-size:13px}.ko-graphic-caption strong{font-weight:650}.ko-graphic-caption+.ko-overview-content{height:auto}.ko-shade-doors{display:contents}.ko-object-shade>summary.has-more.has-title{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:0;padding:14px 16px 14px 32px}.ko-object-shade>summary.has-more.has-title::before{content:none}.ko-object-shade>summary.has-more.has-title strong.ko-shade-title{position:relative;flex:none;max-width:100%;min-width:0;margin:0;overflow:visible;color:#1d1d1f;font-size:17px;font-weight:650;line-height:22px;white-space:normal}.ko-object-shade>summary.has-more.has-title .ko-shade-title::before{content:"›";position:absolute;top:0;left:-16px;width:12px;height:22px;display:flex;align-items:center;justify-content:center;color:#6e6e73;font-size:18px;font-weight:400;transform:rotate(90deg);transition:transform .15s ease}.ko-object-shade:not([open])>summary.has-more.has-title .ko-shade-title::before{transform:rotate(0deg)}.ko-object-shade>summary.has-more.has-title .ko-shade-subtitle{max-width:100%;margin:4px 0 0;overflow:visible;color:#6e6e73;font-size:12px;font-weight:400;line-height:16px;white-space:normal}.ko-object-shade>summary.has-more.has-title .ko-shade-line{max-width:60ch;margin:10px 0 0;color:#3a3a3c;font-size:14px;line-height:1.4;text-wrap:pretty}.ko-object-shade>summary.has-more.has-title .ko-shade-doors{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:14px}.ko-object-shade>summary.has-more.has-title .ko-shade-graphic.ko-shade-story.ko-shade-story{margin-left:0}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items{flex:none;justify-content:flex-start;margin:4px 0 0}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items[hidden]{display:none}.ko-object-shade>summary.has-more.has-title .ko-shade-more-items>.ko-shade-graphic.ko-shade-graphic{margin-left:0}.ko-object-shade>summary .ko-shade-line{flex:1 0 calc(100% - 16px);margin-left:16px;color:#6e6e73;font-size:12px;font-weight:400;line-height:1.4;white-space:normal}.ko-dialog-subtitle{margin:2px 0 0;color:#6e6e73;font-size:13px;font-weight:500}.story-first-line{color:#3a3a3c;font-size:14px}.story-more-block{display:flex;flex-direction:column;align-items:flex-start;gap:12px}.story-more-toggle{padding:0;border:0;background:none;color:#1d1d1f;font:inherit;font-size:14px;font-weight:650;cursor:pointer}.story-more-toggle:hover{text-decoration:underline}.story-more-toggle:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-more{display:flex;flex-direction:column;gap:12px;padding-left:12px;border-left:3px solid #d2d2d7}.story-more[hidden]{display:none}.story-fraction{display:flex;flex-wrap:wrap;align-items:center;gap:10px 24px}.story-fraction-stack{display:inline-flex;flex-direction:column;align-items:stretch}.story-fraction-part{display:flex;align-items:baseline;gap:8px;padding:2px 8px;border:1px solid transparent;border-radius:8px;background:none;color:#1d1d1f;font:inherit;text-align:left}.story-fraction-part strong{font-size:34px;font-weight:700;line-height:1.1}button.story-fraction-part strong{text-decoration:underline dotted #6e6e73 1px;text-underline-offset:5px}.story-fraction-part span{color:#3a3a3c;font-size:15px}button.story-fraction-part{cursor:pointer}button.story-fraction-part:hover,button.story-fraction-part:focus-visible{border-color:#1d1d1f;background:#fff}button.story-fraction-part:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-fraction-rule{height:2px;margin:4px 0;background:#1d1d1f}.story-fraction-result{display:flex;flex-direction:column;gap:4px}.story-fraction-result strong{color:#1d1d1f;font-size:44px;font-weight:700;line-height:1;white-space:nowrap}.story-fraction-result small{color:#6e6e73;font-size:12px;line-height:1.35}.result-bar{display:flex;flex-direction:column;gap:6px;min-width:0;color:#1d1d1f}.result-bar-top{display:flex;flex-direction:column;gap:4px}.result-bar-top-text,.result-bar-bottom{color:#3a3a3c;font-size:13px;line-height:1.35;text-align:center}.result-bar-bracket{display:block;height:6px;border:1px solid #8e8e93}.result-bar-bracket-top{border-bottom:0}.result-bar-bracket-bottom{margin-top:8px;border-top:0}.result-bar-bottom{margin-top:4px}.result-bar-row{display:flex;align-items:flex-start;gap:24px}.result-bar-aside,.result-bar-checked{flex:1 1 0;min-width:0;display:flex;flex-direction:column}.result-bar-segments{display:flex;min-width:0}.result-bar-seg{position:relative;flex:1 1 0;min-width:0;display:flex;flex-direction:column;margin:0;padding:0;border:0;border-radius:0;background:none;color:#1d1d1f;font:inherit;text-align:left}button.result-bar-seg{cursor:pointer}.result-bar-fill{display:block;height:44px;box-sizing:border-box}.result-bar-met .result-bar-fill{border-radius:8px 0 0 8px;background:#1d1d1f}.result-bar-not-met .result-bar-fill{border-radius:0 8px 8px 0;background:#aeaeb2}.result-bar-excused .result-bar-fill{border:1px dashed #aeaeb2;border-radius:8px;background:#e5e5ea}.result-bar-label{position:absolute;top:0;left:0;right:0;height:44px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 8px;overflow:hidden;font-size:15px;font-weight:650;line-height:1.2;white-space:nowrap}.result-bar-met .result-bar-label{color:#fff}.result-bar-seg.is-below .result-bar-label{position:static;height:auto;justify-content:flex-start;padding:4px 0 0;overflow:visible;color:#1d1d1f;font-size:13px;white-space:normal;overflow-wrap:anywhere}.result-bar-seg.is-below .result-bar-label>span{padding:0;background:none}button.result-bar-seg:hover .result-bar-fill,button.result-bar-seg:focus-visible .result-bar-fill{box-shadow:inset 0 0 0 2px #636366}button.result-bar-seg:hover .result-bar-label>span{text-decoration:underline}button.result-bar-seg:focus-visible{outline:2px solid #636366;outline-offset:2px}@media (max-width:860px){.result-bar-row{gap:12px}}.story-see-who{margin-top:2px;color:#0058b0;font-size:12px;text-decoration:underline}button.story-step-card:hover,button.story-step-card:focus-visible{background:#f5f5f7}button.story-step-card:focus-visible{outline:2px solid #636366;outline-offset:2px}.story-step-card.story-step-static{border-color:transparent;background:none}.story-link.story-back{font-size:13px}.fhir-back-row{flex:0 0 auto;padding:8px 28px;border-bottom:1px solid #d2d2d7;background:#fafafa}.fhir-case-header{flex-direction:column;align-items:flex-start;gap:2px}.fhir-case-header h3.fhir-headline{font-size:20px;font-weight:650;line-height:1.35}.fhir-case-code{margin:0;color:#6e6e73;font-size:12px;line-height:1.4;overflow-wrap:anywhere}.fhir-case-code code{color:inherit;font-size:11px}.ko-object-shade>summary .ko-shade-more-items>.ko-shade-graphic.ko-shade-graphic{width:auto;min-width:44px;margin-left:0}.story-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:20px;padding:32px 24px;max-width:1180px;width:100%;margin:0 auto;box-sizing:border-box}.story-question{margin:0;color:#1d1d1f;font-size:28px;font-weight:700;line-height:1.25}.story-steps{display:flex;align-items:flex-start;margin:0;padding:0;list-style:none}.story-step{flex:1 1 0;min-width:0;display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:8px}.story-step::before{content:"\\2192" / "";grid-column:1;grid-row:1;align-self:center;padding-left:8px;color:#8e8e93;font-size:24px}.story-step:first-child{column-gap:0}.story-step:first-child::before{content:none}.story-step>*{grid-column:2}.story-step-card{box-sizing:border-box;width:100%;min-height:92px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;border:1px solid #d2d2d7;border-radius:12px;background:#fff;color:#1d1d1f;font:inherit;text-align:left}button.story-step-card{cursor:pointer}button.story-step-card:hover,button.story-step-card:focus-visible{border-color:#1d1d1f}.story-step-card strong{font-size:34px;font-weight:700;line-height:1;white-space:nowrap}.story-step-card span{color:#3a3a3c;font-size:14px;line-height:1.3}.story-step-rate .story-step-card{justify-content:center;border-color:transparent;background:none}.story-step-rate .story-step-card strong{font-size:44px}.story-note{grid-row:2;margin-top:6px;color:#6e6e73;font-size:12px;line-height:1.35}.story-line{margin:0;color:#1d1d1f;font-size:15px;line-height:1.5}.story-link{padding:0;border:0;background:none;color:#0058b0;font:inherit;text-align:left;text-decoration:underline;cursor:pointer}.story-caution{margin:0;color:#3a3a3c;font-size:14px}.story-context{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-bottom:-8px}.story-context p{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-source{font-size:12px}.story-unit{display:flex;flex-direction:column;gap:2px;margin-top:-8px}.story-window{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-step-rate{flex:0 0 auto}.story-fork{display:flex;flex-direction:column;gap:6px}.story-step-card.story-step-beside{min-height:0;padding:10px 14px;background:#f5f5f7}.story-step-card.story-step-beside strong{font-size:24px}.story-note-link{font-size:inherit}.story-overlay{z-index:510}.story-list-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:28px 24px;max-width:980px;width:100%;margin:0 auto;box-sizing:border-box}.story-legend{margin:0;color:#3a3a3c;font-size:14px;line-height:1.45}.story-reasons{margin:0;color:#1d1d1f;font-size:14px;line-height:1.45}.story-fork .story-fork-note{margin-top:-2px}.story-step-met::before{align-self:start;margin-top:31px}.story-cases{display:flex;flex-direction:column;margin:8px 0 0;padding:0;border-top:1px solid #d2d2d7;list-style:none}.story-case{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;column-gap:16px;padding:12px 2px;border-bottom:1px solid #d2d2d7}.story-case-text{min-width:0}.story-case-text p{margin:0;overflow-wrap:anywhere}.story-case-head{color:#1d1d1f;font-size:15px;line-height:1.35}.story-case-text .story-case-part{margin-top:3px;color:#1d1d1f;font-size:13px;line-height:1.45}.story-case-part span{color:#6e6e73;font-weight:600}.story-case-open{font-size:13px;white-space:nowrap}.story-descriptions-note{margin:0;color:#6e6e73;font-size:13px;line-height:1.45}.story-case-group{display:flex;flex-direction:column;margin-top:10px}.story-case-group>h3{margin:0;color:#1d1d1f;font-size:15px;font-weight:650;line-height:1.35}.story-case-group-line{margin:4px 0 0;color:#6e6e73;font-size:13px;line-height:1.45}.story-case-group-line cite{color:#8e8e93;font-style:normal;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}.story-case-group>h4{margin:0;color:#1d1d1f;font-size:14px;font-weight:650;line-height:1.35}.story-case-group .story-case-group{margin-top:14px}.story-case-also{color:#6e6e73;font-size:12px}.story-case-text .story-case-description{margin-top:2px;color:#6e6e73;font-size:12px;line-height:1.4}.story-case-linked{position:relative;cursor:pointer}.story-case-linked .story-case-open::after{content:"";position:absolute;inset:0}.story-case-linked:hover,.story-case-linked:has(.story-case-open:focus-visible){background:#fff}.story-source-file{margin:0;color:#8e8e93;font-size:12px;overflow-wrap:anywhere}.story-rationale{margin:0;color:#1d1d1f;font-size:15px;line-height:1.55}@media (max-width:860px){.story-steps{flex-direction:column;align-items:stretch;gap:4px}.story-step,.story-step:first-child{grid-template-columns:minmax(0,1fr);column-gap:0}.story-step::before{content:"\\2193" / "";grid-column:1;grid-row:auto;justify-self:start;padding:0 0 4px 16px}.story-step>*{grid-column:1}.story-note{grid-row:auto}.story-fork{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:6px;row-gap:4px}.story-fork>.story-step-card{grid-row:1}.story-fork>.story-fork-note{grid-column:1;grid-row:2;margin-top:0}.story-step-met::before{margin-top:0}.story-case{grid-template-columns:minmax(0,1fr);row-gap:6px}.story-case-open{justify-self:start}}</style>`);
 /* KO_STORY_VIEW_END */
 /* KO_RULE_FILES_VIEW_START: "What's in the box" panel (standalone edition). Words come from the KO's library-roles.json through KoRuleFiles (synced from app/ko-rule-files.js); every value is escaped. The code lists row opens CONFIG on its Value sets tab. */
 function ruleFilesModelStandalone(objectId){const cache=ruleFilesModelStandalone.cache||(ruleFilesModelStandalone.cache=new Map());if(!cache.has(objectId))cache.set(objectId,KoRuleFiles.buildRuleFilesModel(filesForObject(objectId),path=>overrides[key(objectId,path)]));return cache.get(objectId)}

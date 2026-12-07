@@ -252,6 +252,26 @@ export function whyIndex(paths, read) {
   };
 }
 
+// The KO's recorded per-stay run for the Story's lists: whyIndex, plus each stay's dates from the case's own
+// Encounter records (for patients with more than one stay; read only when asked). Null without a recorded run.
+export function storyRun(paths, read) {
+  const index = whyIndex(paths, read);
+  if (!index) return null;
+  const cache = new Map();
+  const dates = (caseId) => {
+    if (!cache.has(caseId)) {
+      const stays = index.byCase.get(caseId);
+      const loaded = Array.isArray(stays) && stays.length > 1 ? loadCase(paths, read, caseId) : null;
+      cache.set(caseId, loaded ? new Map(stays.map((stay) => {
+        const resource = loaded.resources.find((entry) => `${entry.type}/${entry.id}` === stay.stay)?.resource;
+        return [stay.stay, { start: dayOf(resource?.period?.start), end: dayOf(resource?.period?.end) }];
+      })) : null);
+    }
+    return cache.get(caseId);
+  };
+  return { ...index, dates };
+}
+
 const dayOf = (value) => (typeof value === "string" && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
 
 // "None of the 6 reasons applied": the sentence, split around the words that open the full list (the run's own

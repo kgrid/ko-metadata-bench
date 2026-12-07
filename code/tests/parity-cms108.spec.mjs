@@ -850,27 +850,40 @@ for (const [edition, url] of [
     expect(await sideways(body)).toBeLessThanOrEqual(0);
 
     // Each group opens its list over the story; closing it returns to the story. 110 opens every checked stay.
+    // [button, dialog, rows shown, legend shown, the grey line above the groups, top-level headings].
+    // 28 and 77 are grouped by what held each stay (a stay under two parts is shown under both: 30 and 78 rows);
+    // 7 and 33 keep their test-name groups; 110 holds passed and did not pass, each grouped as its own list.
+    const LEGEND = "Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.";
+    const RUN_NOTE = "The run shows which rules held, not why the others didn't.";
+    const ASIDE_NOTE = "Grouped by which of the 6 reasons set each stay aside, as the run recorded it. 2 stays set aside by more than one reason appear under each, so the counts below add up to 29 for 27 stays. The last group holds 1 more stay: 28 in all.";
+    const PASSED_NOTE = "Grouped by which of the 5 ways to pass each stay met, as the run recorded it. 1 stay that passed more than one way appears under each, so the counts below add up to 78 for 77 stays.";
+    const ASIDE_GROUPS = ["Stay under 2 calendar days: 2", "Early intensive care: 2", "Main diagnosis of stroke or a mental health condition: 3", "Certain surgeries: 9", "Comfort care by the day after admission: 10", "Comfort care after anesthesia: 3", "Set aside in CMS's answer key; missed by our run: 1"];
+    const PASSED_GROUPS = ["Prevention given in time: 21", "Oral factor Xa blood thinner with a qualifying condition: 10", "Low clot risk, INR above 3.0, or certain strong blood thinners: 19", "Medical reason recorded: 10", "Patient refused: 18"];
+    const FAILED_GROUPS = ["Testing who's in the measure (IPPass): 3", "Testing the set-aside rules (DENEXFail): 12", "Testing the ways to pass (NUMERPass): 1", "Testing the ways to pass (NUMERFail): 15"];
     const lists = [
-      ["7 never qualify. Open the list", "7 test patients never qualify", 7],
-      ["28 set aside, not checked. Open the list", "28 stays set aside (28 test patients)", 28],
-      ["77 passed. Open the list", "77 stays passed (76 test patients)", 76],
-      ["33 did not pass. Open the list", "33 stays did not pass (31 test patients)", 31],
-      ["77 passed, above the line. Open the list", "77 stays passed (76 test patients)", 76],
-      ["110 stays checked, below the line. Open the list", "110 stays checked (106 test patients)", 106],
+      ["7 never qualify. Open the list", "7 test patients never qualify", 7, true, RUN_NOTE, ["Testing who's in the measure (IPFail): 7"]],
+      ["28 set aside, not checked. Open the list", "28 stays set aside (28 test patients)", 30, false, ASIDE_NOTE, ASIDE_GROUPS],
+      ["77 passed. Open the list", "77 stays passed (76 test patients)", 78, false, PASSED_NOTE, PASSED_GROUPS],
+      ["33 did not pass. Open the list", "33 stays did not pass (31 test patients)", 31, true, RUN_NOTE, FAILED_GROUPS],
+      ["77 passed, above the line. Open the list", "77 stays passed (76 test patients)", 78, false, PASSED_NOTE, PASSED_GROUPS],
+      ["110 stays checked, below the line. Open the list", "110 stays checked (106 test patients)", 109, true, null, ["Passed: 77", "Did not pass: 33"]],
     ];
-    for (const [button, heading, rows] of lists) {
+    for (const [button, heading, rows, legend, note, groups] of lists) {
       await story.getByRole("button", { name: button, exact: true }).click();
       const list = page.getByRole("dialog", { name: heading, exact: true });
       await expect(list).toBeVisible();
-      await expect(list.locator(".storyLegend, .story-legend")).toHaveText("Test names: IP = in the measure, DENEX = set aside, NUMER = passed; Pass or Fail = whether the case should land there.");
-      // One line about the descriptions, under the legend; no per-row label.
-      await expect(list.locator(".storyDescriptionsNote, .story-descriptions-note")).toHaveText("Descriptions are CMS's own words.");
+      await expect(list.locator(".storyLegend, .story-legend")).toHaveText(legend ? [LEGEND] : []);
+      // One grey line on how the groups were made (and how their counts add up), then one about the grey text under each patient.
+      await expect(list.locator(":is(.storyDescriptionsNote, .story-descriptions-note)")).toHaveText([...(note ? [note] : []), "Under each patient, in grey: CMS's test name and description, in CMS's own words."]);
       await expect(list.getByText("CMS test description", { exact: false })).toHaveCount(0);
       await expect(list.locator(":is(.storyCases, .story-cases) > li")).toHaveCount(rows);
-      // Grouped by test name: each row in one group, and the group counts add up to the list's patients.
-      const counts = await list.locator(":is(.storyCaseGroup, .story-case-group)").evaluateAll((groups) => groups.map((group) => ({ said: Number(group.querySelector("h3").textContent.match(/: (\d+)$/)[1]), rows: group.querySelectorAll(":scope > ol > li").length })));
+      await expect(list.locator(":is(.storyListBody, .story-list-body) > :is(.storyCaseGroup, .story-case-group) > h3")).toHaveText(groups);
+      // Every group that holds rows says how many it holds, and the rows add up.
+      const counts = await list.locator(":is(.storyCaseGroup, .story-case-group):has(> ol)").evaluateAll((sections) => sections.map((group) => ({ said: Number(group.querySelector(":scope > h3, :scope > h4").textContent.match(/: (\d+)$/)[1]), rows: group.querySelectorAll(":scope > ol > li").length })));
       expect(counts.every((group) => group.said === group.rows)).toBe(true);
       expect(counts.reduce((total, group) => total + group.rows, 0)).toBe(rows);
+      // Every row leads with the plain line; CMS's test name and description follow in grey.
+      expect(await list.locator(":is(.storyCase, .story-case) strong").evaluateAll((leads) => leads.every((lead) => /^Test patient #\d+ · (1 stay|\d stays|stay \d of \d, \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}|no stay in the measure)$/.test(lead.textContent)))).toBe(true);
       await expect(list.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true })).toHaveCount(heading.startsWith("28 ") ? 1 : 0);
       expect(await sideways(list.locator(".storyListBody, .story-list-body"))).toBeLessThanOrEqual(0);
       // "← Back to Story" sits first in the list; it closes the list, like Escape.
@@ -881,16 +894,62 @@ for (const [edition, url] of [
       await expect(list).toHaveCount(0);
       await expect(story).toBeVisible();
     }
+    // The 28 list: each group's short label and count, the KO's plain line under it with its CQL lines, in grey.
+    const aside = page.getByRole("dialog", { name: "28 stays set aside (28 test patients)", exact: true });
+    await story.getByRole("button", { name: "28 set aside, not checked. Open the list", exact: true }).click();
+    const groupLines = (dialog) => dialog.locator(":is(.storyCaseGroup, .story-case-group):has(> ol)").evaluateAll((sections) => sections.map((group) => [group.querySelector(":scope > h3, :scope > h4").textContent, group.querySelector(":scope > p cite")?.textContent ?? null]));
+    expect(await groupLines(aside)).toEqual([
+      ["Stay under 2 calendar days: 2", "main:83-85"], ["Early intensive care: 2", "main:87-94"], ["Main diagnosis of stroke or a mental health condition: 3", "main:96-100"],
+      ["Certain surgeries: 9", "main:102-110"], ["Comfort care by the day after admission: 10", "main:131-134"], ["Comfort care after anesthesia: 3", "main:121-129"],
+      ["Set aside in CMS's answer key; missed by our run: 1", "src/cli/known-limitations.json:18"],
+    ]);
+    await expect(aside.locator(":is(.storyCaseGroup, .story-case-group)").first().locator(":scope > p")).toHaveText("The stay lasted less than 2 calendar days. main:83-85");
+    expect(await aside.locator(":is(.storyCaseGroupLine, .story-case-group-line) cite").first().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize, css.fontStyle]; })).toEqual(["rgb(142, 142, 147)", "11px", "normal"]);
+    const missed = aside.getByRole("region", { name: "Set aside in CMS's answer key; missed by our run: 1", exact: true });
+    await expect(missed.locator(":scope > p")).toHaveText("The principal procedure code, ICD-10-PCS 0F150D3, is in the full General Surgery value set but absent from the cut-off copy (first 1,000 of 3,608 codes), so the stay is not excluded. src/cli/known-limitations.json:18");
+    await expect(missed.locator("strong")).toHaveText(["Test patient #128 · 1 stay"]);
+    // A stay under two reasons is in both groups, each saying which other.
+    expect(await aside.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCaseAlso, .story-case-also)") }).evaluateAll((rows) => rows.map((row) => `${row.closest("section").querySelector("h3").textContent} | ${row.querySelector(".storyCaseHead, .story-case-head").textContent}`))).toEqual([
+      "Comfort care by the day after admission: 10 | Test patient #32 · 1 stay also: Comfort care after anesthesia",
+      "Comfort care by the day after admission: 10 | Test patient #136 · 1 stay also: Comfort care after anesthesia",
+      "Comfort care after anesthesia: 3 | Test patient #32 · 1 stay also: Comfort care by the day after admission",
+      "Comfort care after anesthesia: 3 | Test patient #136 · 1 stay also: Comfort care by the day after admission",
+    ]);
+    expect(await aside.locator(":is(.storyCaseAlso, .story-case-also)").first().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize]; })).toEqual(["rgb(110, 110, 115)", "12px"]);
+    // A row: the plain line, then CMS's test name and description, small and grey.
+    const short = aside.locator(":is(.storyCase, .story-case)").first();
+    await expect(short.locator("strong")).toHaveText("Test patient #11 · 1 stay");
+    await expect(short.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText(["DENEXPass LOSLT2Days", "LOS = 1 days"]);
+    expect(await short.locator(":is(.storyCaseDescription, .story-case-description)").evaluateAll((lines) => lines.map((line) => { const css = getComputedStyle(line); return [css.color, css.fontSize].join(" | "); }))).toEqual(["rgb(110, 110, 115) | 12px", "rgb(110, 110, 115) | 12px"]);
+    await expect(short.getByRole("button", { name: "Open in FHIR DATA: #11 · DENEXPass LOSLT2Days", exact: true })).toHaveCount(1);
+    // Narrow screens: no sideways scroll in the list.
+    for (const width of [600, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await sideways(aside.locator(".storyListBody, .story-list-body")), `28 list at ${width}px`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await aside.getByRole("button", { name: "Close the list", exact: true }).click();
+    await expect(aside).toHaveCount(0);
+
     const passed = page.getByRole("dialog", { name: "77 stays passed (76 test patients)", exact: true });
     await story.getByRole("button", { name: "77 passed. Open the list", exact: true }).click();
     await expect(passed.locator(".storyReasons, .story-reasons")).toHaveText("Recorded reasons that also pass: low clot risk, already on certain strong hospital blood thinners, blood already thin on testing, a medical reason against both medicine and leg devices, or the patient said no.");
-    const reasonsBox = await passed.locator(".storyReasons, .story-reasons").boundingBox();
-    const legendBox = await passed.locator(".storyLegend, .story-legend").boundingBox();
-    expect(reasonsBox.y).toBeGreaterThanOrEqual(legendBox.y + legendBox.height - 1);
-    const twoStays = passed.locator(":is(.storyCase, .story-case)").filter({ hasText: "#96 · NUMERPass TestMultipleOccur1inDen1inNum" });
-    await expect(twoStays.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["Result: 1 of 2 stays, passed (the other did not pass)"]);
-    // "Result" only on the rows where it adds something: here the 3 cases with 2 stays.
-    expect(await passed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCasePart, .story-case-part)") }).evaluateAll((rows) => rows.map((row) => row.querySelector("strong").textContent.split(" · ")[0]))).toEqual(["#95", "#96", "#97"]);
+    expect(await groupLines(passed)).toEqual([
+      ["Prevention given in time: 21", "main:170-185"], ["Oral factor Xa blood thinner with a qualifying condition: 10", "main:138-142"],
+      ["Low clot risk, INR above 3.0, or certain strong blood thinners: 19", "main:236-238"], ["Medical reason recorded: 10", "main:284-290"], ["Patient refused: 18", "main:404-406"],
+    ]);
+    // Patients with two stays: each row says which stay, by its dates; no "Result" line is needed.
+    expect(await passed.locator(":is(.storyCase, .story-case) strong").evaluateAll((leads) => leads.map((lead) => lead.textContent).filter((text) => / of 2, /.test(text)))).toEqual([
+      "Test patient #95 · stay 1 of 2, 2026-04-01 to 2026-04-05", "Test patient #96 · stay 2 of 2, 2026-11-01 to 2026-11-26", "Test patient #97 · stay 2 of 2, 2026-11-01 to 2026-11-26",
+      "Test patient #95 · stay 2 of 2, 2026-11-01 to 2026-11-26", "Test patient #96 · stay 2 of 2, 2026-11-01 to 2026-11-26",
+    ]);
+    await expect(passed.locator(":is(.storyCasePart, .story-case-part)")).toHaveCount(0);
+    expect(await passed.locator(":is(.storyCaseAlso, .story-case-also)").allTextContents()).toEqual(["also: Low clot risk, INR above 3.0, or certain strong blood thinners", "also: Prevention given in time"]);
+    for (const width of [600, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(await sideways(passed.locator(".storyListBody, .story-list-body")), `77 list at ${width}px`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
     await passed.getByRole("button", { name: "Close the list", exact: true }).click();
     await expect(passed).toHaveCount(0);
     await expect(story).toBeVisible();
@@ -907,20 +966,21 @@ for (const [edition, url] of [
     ]);
     const groupStyle = await failed.locator(":is(.storyCaseGroup, .story-case-group)").first().evaluate((group) => [group.querySelector("h3"), group.querySelector(":scope > p")].map((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize, css.fontWeight].join(" | "); }));
     expect(groupStyle).toEqual(["rgb(29, 29, 31) | 15px | 650", "rgb(110, 110, 115) | 13px | 400"]);
-    expect(await failed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCasePart, .story-case-part)") }).evaluateAll((rows) => rows.map((row) => [row.querySelector("strong").textContent.split(" · ")[0], row.querySelector(":is(.storyCasePart, .story-case-part)").textContent]))).toEqual([
-      ["#96", "Result: 1 of 2 stays, did not pass (the other passed)"], ["#125", "Result: 2 stays, both did not pass"], ["#126", "Result: 2 stays, both did not pass"],
+    expect(await failed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator(":is(.storyCasePart, .story-case-part)") }).evaluateAll((rows) => rows.map((row) => [row.querySelector("strong").textContent, row.querySelector(":is(.storyCasePart, .story-case-part)").textContent]))).toEqual([
+      ["Test patient #96 · 2 stays", "Result: 1 of 2 stays, did not pass (the other passed)"], ["Test patient #125 · 2 stays", "Result: 2 stays, both did not pass"], ["Test patient #126 · 2 stays", "Result: 2 stays, both did not pass"],
     ]);
-    // A single-stay row: its title, then CMS's description small and grey; no result line.
-    const inr = failed.locator(":is(.storyCase, .story-case)").filter({ hasText: "#114 · NUMERFail INR30" });
-    await expect(inr.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText([">18, LOS<120 day.Lab INR=3.0"]);
+    // A single-stay row: the plain line, then CMS's title and description small and grey; no result line.
+    const inr = failed.locator(":is(.storyCase, .story-case)").filter({ has: page.locator("strong", { hasText: /^Test patient #114 · / }) });
+    await expect(inr.locator("strong")).toHaveText("Test patient #114 · 1 stay");
+    await expect(inr.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText(["NUMERFail INR30", ">18, LOS<120 day.Lab INR=3.0"]);
     await expect(inr.locator(":is(.storyCasePart, .story-case-part)")).toHaveCount(0);
-    expect(await inr.locator(":is(.storyCaseDescription, .story-case-description)").evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
+    expect(await inr.locator(":is(.storyCaseDescription, .story-case-description)").last().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
     // The whole row opens the case (its button reaches over the row); one real control, named for the case.
     await expect(inr.getByRole("button")).toHaveCount(1);
     expect(await inr.evaluate((row) => getComputedStyle(row).cursor)).toBe("pointer");
     // Over the description (and anywhere else in the row) the pointer is on the row's button.
     await inr.scrollIntoViewIfNeeded();
-    const onDescription = await inr.locator(":is(.storyCaseDescription, .story-case-description)").evaluate((element) => { const box = element.getBoundingClientRect(); const x = box.left + 20, y = box.top + box.height / 2; return { x, y, hit: document.elementFromPoint(x, y)?.getAttribute("aria-label") }; });
+    const onDescription = await inr.locator(":is(.storyCaseDescription, .story-case-description)").last().evaluate((element) => { const box = element.getBoundingClientRect(); const x = box.left + 20, y = box.top + box.height / 2; return { x, y, hit: document.elementFromPoint(x, y)?.getAttribute("aria-label") }; });
     expect(onDescription.hit).toBe("Open in FHIR DATA: #114 · NUMERFail INR30");
     await page.mouse.move(onDescription.x, onDescription.y);
     expect(await inr.evaluate((row) => getComputedStyle(row).backgroundColor)).toBe("rgb(255, 255, 255)");
@@ -947,19 +1007,19 @@ for (const [edition, url] of [
     await expect(failed).toHaveCount(0);
     await closeAll();
 
-    // The 28 list: its groups, and #128 in the DENEXPass group, its title as CMS wrote it, with a small grey note.
+    // The 28 list: #128 alone in the last group, its title as CMS wrote it, with a small grey note on the spelling.
     await openStory();
     await story.getByRole("button", { name: "28 set aside, not checked. Open the list", exact: true }).click();
     const setAside = page.getByRole("dialog", { name: "28 stays set aside (28 test patients)", exact: true });
-    expect((await groupFacts(setAside)).map(([heading, line]) => [heading, line])).toEqual([
-      ["Testing the set-aside rules (DENEXPass): 27", "Built so a set-aside rule applies. Set aside."],
-      ["Testing the ways to pass (NUMERPass): 1", "Built so a way to pass applies. 1 of its 2 stays was set aside."],
-    ]);
-    const row128 = setAside.locator(":is(.storyCaseGroup, .story-case-group)").first().locator(":is(.storyCase, .story-case)").filter({ hasText: "#128 · DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc" });
-    await expect(row128.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText(["SCIP_ principal GenSurg with procedure datetime DuringEnc", "CMS's title spells it DENXPass."]);
+    const row128 = setAside.locator(":is(.storyCaseGroup, .story-case-group)").last().locator(":is(.storyCase, .story-case)");
+    await expect(row128).toHaveCount(1);
+    await expect(row128.locator("strong")).toHaveText("Test patient #128 · 1 stay");
+    await expect(row128.locator(":is(.storyCaseDescription, .story-case-description)")).toHaveText(["DENXPass SCIPGenSurgRank1ProRvltDTDrgEnc", "SCIP_ principal GenSurg with procedure datetime DuringEnc", "CMS's title spells it DENXPass."]);
     expect(await row128.locator(":is(.storyCaseDescription, .story-case-description)").last().evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
     await expect(setAside.getByText(/spells it/)).toHaveCount(1);
-    await expect(setAside.locator(":is(.storyCasePart, .story-case-part)")).toHaveText(["Result: 1 of 2 stays, set aside (the other passed)"]);
+    // #97's set-aside stay says which stay, by its dates; no "Result" line is needed.
+    await expect(setAside.locator(":is(.storyCasePart, .story-case-part)")).toHaveCount(0);
+    await expect(setAside.locator("strong", { hasText: "#97" })).toHaveText(["Test patient #97 · stay 1 of 2, 2026-04-01 to 2026-04-05"]);
     await page.getByRole("button", { name: "See the 6 kinds of set-aside, with the exact rules", exact: true }).click();
     await expect(story).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "VTE Prophylaxis DQM KO" }).filter({ hasText: "Role in the measure" }).getByRole("navigation", { name: "Walkthrough" })).toBeVisible();
