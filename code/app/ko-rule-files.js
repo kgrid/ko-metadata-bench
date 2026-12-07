@@ -26,6 +26,8 @@ export const RULE_FILES_LABELS = Object.freeze({
   seeCodeLists: "see the code lists",
   rows: "What's in the box, from the cover sheet to the code lists",
   notCounted: "Packaged, but not used for counting",
+  // Under the intro: the rows are numbered for reference only.
+  numbersNote: "Numbers are for reference, not the order the computer runs them.",
 });
 
 function parseJson(text) {
@@ -239,6 +241,7 @@ export function buildRuleFilesModel(paths, read) {
     removeAnyFile: fillPlaceholders(panel.removeAnyFile, numbers),
     usesForLabel: `${measureId ?? "This measure"} uses it for:`,
     runLine: fillPlaceholders(panel.runLine, numbers),
-    rows,
+    // Numbered in the order shown (cover sheet 1, then on through the rows not used for counting), for reference.
+    rows: rows.map((row, index) => ({ ...row, number: index + 1 })),
   };
 }

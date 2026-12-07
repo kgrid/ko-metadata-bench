@@ -101,6 +101,9 @@ test("the cover sheet comes first and the code lists after the files that count,
   assert.deepEqual(model.rows.map((row) => row.key), ["coverSheet", "Main", "Steward", "Hospital", "Report", "Helpers", "FHIRHelpers", "codeLists", "Topic"]);
   assert.deepEqual(model.rows.map((row) => row.kind), ["cover", "library", "library", "library", "library", "library", "library", "codeLists", "library"]);
   assert.deepEqual(model.rows.map((row) => row.counted), [true, true, true, true, true, true, true, true, false]);
+  // Numbered in the order shown, the row not used for counting last.
+  assert.deepEqual(model.rows.map((row) => row.number), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(X.RULE_FILES_LABELS.numbersNote, "Numbers are for reference, not the order the computer runs them.");
   const [cover] = model.rows;
   assert.equal(cover.name, "M.json (Measure)");
   assert.deepEqual(cover.target, { kind: "citation", citation: { ref: "measure:1-3", short: "measure", file: "src/measure/M.json", from: 1, to: 3 } });

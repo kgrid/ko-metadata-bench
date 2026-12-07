@@ -132,7 +132,7 @@ for (const [edition, url] of [
     await expect(more).toHaveText("More details ▸");
     // One plain line under the name, between the name and the buttons.
     const cardLine = summary.locator(":is(.koShadeLine, .ko-shade-line)");
-    await expect(cardLine).toHaveText("How hospitals are checked on preventing blood clots during a hospital stay.");
+    await expect(cardLine).toHaveText("How hospitals are graded on preventing blood clots during hospital stays.");
     // The title is the measure's plain name; the CMS number and KO name sit under it, small and grey (same values as the dialogs).
     const cardTitle = summary.locator(":is(.koShadeTitle, .ko-shade-title)");
     const cardSubtitle = summary.locator(":is(.koShadeSubtitle, .ko-shade-subtitle)");
@@ -720,7 +720,7 @@ for (const [edition, url] of [
     expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
     // The card: only the card line, then START HERE and More details; no result sentence, no bar.
     const summary = page.locator("details.koObjectShade, details.ko-object-shade").filter({ hasText: "VTE Prophylaxis DQM KO" }).locator("summary");
-    await expect(summary).toHaveText(/^VTE Prophylaxis DQM KO\s*CMS108\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
+    await expect(summary).toHaveText(/^VTE Prophylaxis DQM KO\s*CMS108\s*How hospitals are graded on preventing blood clots during hospital stays\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
     await expect(summary.locator(":is(.koShadeResult, .ko-shade-result, .resultBar, .result-bar)")).toHaveCount(0);
     await expect(summary.getByText(/70%|test patients/)).toHaveCount(0);
     const lineBox = await summary.locator(":is(.koShadeLine, .ko-shade-line)").boundingBox();
@@ -739,7 +739,7 @@ for (const [edition, url] of [
     const storyMore = story.getByRole("button", { name: "More about this", exact: true });
     await expect(storyMore).toHaveAttribute("aria-expanded", "false");
     await expect(storyMore).toHaveText("More about this ▸");
-    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk. From the measure's own rationale For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 77 passed 110 stays checked = 70% CMS's answer key, on test patients 138 hospital stays, from 140 test patients 28 set aside 77 passed 33 did not pass 110 stays checked Test patients, not real care. Click any number to see who's in it. More about this ▸");
+    expect((await body.innerText()).replace(/\s+/g, " ").trim()).toBe("Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk. From the measure's own rationale For qualifying adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not? We count hospital stays, not people. 77 passed 110 stays checked = 70% CMS's answer key, on test patients 138 hospital stays, from 140 test patients 28 set aside 77 passed 33 did not pass 110 stays checked Test patients, not real care. Click any number to see who's in it. More about this ▸");
     // The context line opens the Story, above the question, small and grey, with its link to the rationale.
     const context = body.locator(":scope > :first-child");
     await expect(context).toHaveClass(/storyContext|story-context/);
@@ -1138,6 +1138,14 @@ for (const [edition, url] of [
       "CMS doesn't document why the rules are split this way; this is what the files show.",
       "Remove the cover sheet, any one rule file or the code lists, and the measure won't run. 'Without it' says what depends on each.",
     ]);
+    // Under the intro, one small grey line; every row numbered in the order shown, cover sheet 1 … reporting details 9.
+    const numbersNote = panel.locator(".ruleFilesNumbersNote, .rule-files-numbers-note");
+    await expect(numbersNote).toHaveText("Numbers are for reference, not the order the computer runs them.");
+    expect(await numbersNote.evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); })).toBe("rgb(110, 110, 115) | 12px");
+    expect(await panel.locator(".ruleFilesIntro, .rule-files-intro").evaluate((element) => element.nextElementSibling?.textContent)).toBe("Numbers are for reference, not the order the computer runs them.");
+    await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) :is(.ruleFilesNumber, .rule-files-number)")).toHaveText(ROWS.map((row, index) => `${index + 1}.`));
+    await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head)").first()).toHaveText(`1. ${ROWS[0][0]} ${ROWS[0][1]}`);
+    await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head)").last()).toHaveText(`9. ${ROWS[8][0]} ${ROWS[8][1]}`);
     await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) strong")).toHaveText(ROWS.map((row) => row[0]));
     await expect(rows.locator(":is(.ruleFilesHead, .rule-files-head) small")).toHaveText(ROWS.map((row) => row[1]));
     // The cover sheet first; the 6 used for counting keep the specific-to-general order; the code lists next; SupplementalDataElements last, below a divider.

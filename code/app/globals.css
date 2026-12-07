@@ -2518,6 +2518,9 @@ button.resultBarSeg:focus-visible { outline: 2px solid #636366; outline-offset: 
 .ruleFilesText p { margin: 0; overflow-wrap: anywhere; }
 .ruleFilesHead { color: #1d1d1f; font-size: 16px; line-height: 1.35; }
 .ruleFilesHead small { color: #8e8e93; font-size: 12px; font-weight: 400; }
+/* Each row's number, for reference only (the line under the intro says so). */
+.ruleFilesNumber { color: #6e6e73; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ruleFilesNumbersNote { margin: 0; color: #6e6e73; font-size: 12px; line-height: 1.45; }
 .ruleFilesPart { margin-top: 3px !important; color: #1d1d1f; font-size: 14px; line-height: 1.45; }
 .ruleFilesPart span { color: #6e6e73; font-weight: 600; }
 .ruleFilesDivider { margin: 18px 0 0 !important; padding-top: 8px; border-top: 1px solid #e5e5ea; color: #6e6e73; font-size: 12px; font-weight: 600; letter-spacing: .02em; }

@@ -57,7 +57,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
       text: "Blood clots in the leg veins, which can travel to the lungs, are a known risk of being in hospital. Medicine, or devices that squeeze the legs, can lower that risk.",
       link: "From the measure's own rationale",
     });
-    assert.equal(text.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
+    assert.equal(text.question, "For qualifying adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
     assert.equal(text.unitLine, "We count hospital stays, not people.");
     assert.equal(text.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
     assert.deepEqual(text.steps.map(({ number, label, note, name, open, openLabel }) => ({ number, label, note, name, open, openLabel })), [
@@ -79,7 +79,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     });
     assert.deepEqual(X.storyHeading(paths, readFile, "VTE Prophylaxis DQM KO"), {
       cardSubtitle: "CMS108",
-      cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+      cardLine: "How hospitals are graded on preventing blood clots during hospital stays.",
       title: "Blood-clot prevention in hospital",
       subtitle: "CMS108 · VTE Prophylaxis DQM KO",
     });

@@ -17,7 +17,7 @@ type Props = {
   onOpenLines: ((target: RolesTarget) => void) | null;
   onOpenCodeLists: (() => void) | null;
 };
-type Row = { kind: "cover" | "library" | "codeLists"; key: string; name: string; library: string | null; label: string; usesFor: string | null; withoutIt: string | null; target: RolesTarget | null; codeLists: boolean; main: boolean; counted: boolean };
+type Row = { kind: "cover" | "library" | "codeLists"; key: string; name: string; library: string | null; label: string; usesFor: string | null; withoutIt: string | null; target: RolesTarget | null; codeLists: boolean; main: boolean; counted: boolean; number: number };
 
 export function KoRuleFilesView({ objectName, heading, paths, read, onClose, onOpenLines, onOpenCodeLists }: Props) {
   useEffect(() => { const close = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; document.addEventListener("keydown", close); return () => document.removeEventListener("keydown", close); }, [onClose]);
@@ -26,7 +26,7 @@ export function KoRuleFilesView({ objectName, heading, paths, read, onClose, onO
   const rows = model.rows as Row[];
   const item = (row: Row) => <li key={row.key} className={`ruleFilesRow ruleFiles-${row.kind}${row.main ? " ruleFilesMain" : ""}`} aria-label={`${row.label} (${row.name})`}>
     <div className="ruleFilesText">
-      <p className="ruleFilesHead"><strong>{row.label}</strong> <small>{row.name}</small></p>
+      <p className="ruleFilesHead"><span className="ruleFilesNumber">{row.number}.</span> <strong>{row.label}</strong> <small>{row.name}</small></p>
       {row.usesFor && <p className="ruleFilesPart"><span>{model.usesForLabel}</span> {row.usesFor}</p>}
       {row.withoutIt && <p className="ruleFilesPart"><span>{L.withoutIt}</span> {row.withoutIt}</p>}
     </div>
@@ -37,6 +37,7 @@ export function KoRuleFilesView({ objectName, heading, paths, read, onClose, onO
     <header><div><span>{L.dialogKicker}</span><h2 id="ko-rule-files-title">{heading?.title ?? objectName}</h2>{heading && <p className="koDialogSubtitle" id="ko-rule-files-subtitle">{heading.subtitle}</p>}</div><button type="button" onClick={onClose} aria-label={L.close}>×</button></header>
     <div className="ruleFilesBody">
       {model.intro && <p className="ruleFilesIntro">{model.intro}</p>}
+      <p className="ruleFilesNumbersNote">{L.numbersNote}</p>
       {model.split && <p className="ruleFilesNote">{model.split}</p>}
       {model.removeAnyFile && <p className="ruleFilesNote">{model.removeAnyFile}</p>}
       <ol className="ruleFilesRows" aria-label={L.rows}>{rows.filter((row) => row.counted).map(item)}</ol>

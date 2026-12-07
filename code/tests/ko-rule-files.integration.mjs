@@ -64,6 +64,7 @@ for (const [name, { paths, read: readFile }] of Object.entries(editions)) {
     const roles = Roles.buildRolesModel(paths, readFile);
     assert.deepEqual(model.rows.map((row) => [row.key, row.label, row.usesFor, row.withoutIt]), ROWS.map((row) => row.slice(0, 4)));
     assert.deepEqual(model.rows.map((row) => row.counted), [true, true, true, true, true, true, true, true, false]);
+    assert.deepEqual(model.rows.map((row) => [row.number, row.key]), ROWS.map((row, index) => [index + 1, row[0]]), "cover sheet 1 … reporting details 9");
     assert.equal(model.rows[0].name, "CMS108FHIRVTEProphylaxis.json (Measure)");
     for (const [index, row] of model.rows.entries()) {
       if (!ROWS[index][4]) { assert.equal(row.target, null, row.key); assert.equal(row.codeLists, true); continue; }

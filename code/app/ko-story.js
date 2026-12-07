@@ -68,12 +68,12 @@ export const MEASURE_WORDING = Object.freeze({
     // The card: the KO's own name as its title, this grey line under it, then the card line. The KO's dialogs
     // carry the plain title, with the grey line below it ({name} is the KO's own name).
     cardSubtitle: "CMS108",
-    cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+    cardLine: "How hospitals are graded on preventing blood clots during hospital stays.",
     dialogTitle: "Blood-clot prevention in hospital",
     dialogSubtitle: "CMS108 · {name}",
     // The Story's first view ends with this line; everything else sits under "More about this".
     firstLine: "Test patients, not real care. Click any number to see who's in it.",
-    question: "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?",
+    question: "For qualifying adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?",
     unitLine: "We count hospital stays, not people.",
     windowLine: "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.",
     stays: "hospital stays",

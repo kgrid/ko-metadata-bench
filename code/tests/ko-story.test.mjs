@@ -94,7 +94,7 @@ test("measure-specific words come only from the wording table, keyed by the Meas
   assert.equal(generic.context, null);
   assert.equal(generic.unitLine, null);
   const cms108 = X.storyText(withMeasureName("CMS108FHIRVTEProphylaxis"));
-  assert.equal(cms108.question, "For adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
+  assert.equal(cms108.question, "For qualifying adult hospital stays, was clot prevention given by the day after admission, or did the chart record why not?");
   assert.equal(cms108.unitLine, "We count hospital stays, not people.");
   assert.equal(cms108.windowLine, "For stays where general, spinal or epidural anesthesia ends the day after admission, that day and the next also count.");
   assert.deepEqual(stepText(cms108.steps).slice(0, 4).map((line) => line.split(" | ").slice(0, 2).join(" | ")), ["4 | hospital stays", "− 1 | set aside", "3 | stays checked", "2 | passed"]);
@@ -367,7 +367,7 @@ test("the card line and dialog title come only from the wording table, keyed by 
   };
   assert.deepEqual(heading("CMS108FHIRVTEProphylaxis"), {
     cardSubtitle: "CMS108",
-    cardLine: "How hospitals are checked on preventing blood clots during a hospital stay.",
+    cardLine: "How hospitals are graded on preventing blood clots during hospital stays.",
     title: "Blood-clot prevention in hospital",
     subtitle: "CMS108 · Some <KO> name",
   });
