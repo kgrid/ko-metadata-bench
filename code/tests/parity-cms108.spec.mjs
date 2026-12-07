@@ -122,9 +122,33 @@ for (const [edition, url] of [
     // One plain line under the name, between the name and the buttons.
     const cardLine = summary.locator(":is(.koShadeLine, .ko-shade-line)");
     await expect(cardLine).toHaveText("How hospitals are checked on preventing blood clots during a hospital stay.");
-    const [nameBox, lineBox, doorTop] = [await summary.locator("strong").boundingBox(), await cardLine.boundingBox(), await summary.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).boundingBox()];
-    expect(lineBox.y).toBeGreaterThanOrEqual(nameBox.y + nameBox.height - 1);
+    // The title is the measure's plain name; the CMS number and KO name sit under it, small and grey (same values as the dialogs).
+    const cardTitle = summary.locator(":is(.koShadeTitle, .ko-shade-title)");
+    const cardSubtitle = summary.locator(":scope > strong");
+    await expect(cardTitle).toHaveText("Blood-clot prevention in hospital");
+    await expect(cardSubtitle).toHaveText("CMS108 · VTE Prophylaxis DQM KO");
+    await expect(cardSubtitle).toHaveClass(/koShadeSubtitle|ko-shade-subtitle/);
+    const cardStyle = (locator) => locator.evaluate((element) => { const style = getComputedStyle(element); return [style.color, style.fontSize, style.fontWeight].join(" | "); });
+    expect(await cardStyle(cardTitle)).toBe("rgb(29, 29, 31) | 12px | 650");
+    expect(await cardStyle(cardSubtitle)).toBe("rgb(110, 110, 115) | 11px | 400");
+    await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAccessibleName("Blood-clot prevention in hospital CMS108 · VTE Prophylaxis DQM KO");
+    // The acronym hovers stay on the small line; the title has none.
+    await expect(cardSubtitle.locator(".acronymBubbleAnchor")).toHaveText(["VTE", "DQM"]);
+    await expect(cardTitle.locator(".acronymBubbleAnchor")).toHaveCount(0);
+    await cardSubtitle.locator(".acronymBubbleAnchor").first().hover();
+    await expect(page.locator("#active-acronym-bubble")).toHaveText("Venous Thromboembolism");
+    await page.mouse.move(0, 0);
+    await expect(page.locator("#active-acronym-bubble")).toHaveCount(0);
+    const [titleBox, subtitleBox, lineBox, doorTop, moreBox] = [await cardTitle.boundingBox(), await cardSubtitle.boundingBox(), await cardLine.boundingBox(), await summary.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).boundingBox(), await more.boundingBox()];
+    expect(subtitleBox.y).toBeGreaterThanOrEqual(titleBox.y + titleBox.height - 1);
+    expect(lineBox.y).toBeGreaterThanOrEqual(subtitleBox.y + subtitleBox.height - 1);
     expect(doorTop.y).toBeGreaterThanOrEqual(lineBox.y + lineBox.height - 1);
+    // START HERE and More details sit left, directly under the card line, on one row.
+    for (const box of [titleBox, subtitleBox]) expect(Math.abs(box.x - lineBox.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(doorTop.x - lineBox.x), "START HERE lines up with the card line").toBeLessThanOrEqual(1);
+    expect(Math.abs(moreBox.y + moreBox.height / 2 - (doorTop.y + doorTop.height / 2))).toBeLessThanOrEqual(1);
+    expect(moreBox.x).toBeGreaterThanOrEqual(doorTop.x + doorTop.width);
+    expect(moreBox.x - (doorTop.x + doorTop.width)).toBeLessThanOrEqual(8);
     expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More details for VTE Prophylaxis DQM KO"]);
     await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "true");
@@ -136,6 +160,7 @@ for (const [edition, url] of [
     // The opened row sits below START HERE.
     const [doorBox, firstItemBox] = await Promise.all([summary.getByRole("button", { name: "Start here with VTE Prophylaxis DQM KO", exact: true }).boundingBox(), moreItems.getByRole("button").first().boundingBox()]);
     expect(firstItemBox.y).toBeGreaterThan(doorBox.y + doorBox.height - 1);
+    expect(Math.abs(firstItemBox.x - doorBox.x), "the opened row lines up on the left too").toBeLessThanOrEqual(1);
     await more.click();
     await expect(more).toHaveAttribute("aria-expanded", "false");
     expect(await cardButtons()).toEqual(["Start here with VTE Prophylaxis DQM KO", "More details for VTE Prophylaxis DQM KO"]);
@@ -547,7 +572,7 @@ for (const [edition, url] of [
     expect(await fill(headerButtons.first())).toBe("rgb(29, 29, 31)");
     // The card: only the card line, then START HERE and More details; no result sentence, no bar.
     const summary = page.locator("details.koObjectShade, details.ko-object-shade").filter({ hasText: "VTE Prophylaxis DQM KO" }).locator("summary");
-    await expect(summary).toHaveText(/^VTE Prophylaxis DQM KO\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
+    await expect(summary).toHaveText(/^Blood-clot prevention in hospital\s*CMS108 · VTE Prophylaxis DQM KO\s*How hospitals are checked on preventing blood clots during a hospital stay\.\s*START HERE\s*More details ▸$/i, { useInnerText: true });
     await expect(summary.locator(":is(.koShadeResult, .ko-shade-result, .resultBar, .result-bar)")).toHaveCount(0);
     await expect(summary.getByText(/70%|test patients/)).toHaveCount(0);
     const lineBox = await summary.locator(":is(.koShadeLine, .ko-shade-line)").boundingBox();

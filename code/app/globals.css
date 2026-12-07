@@ -2344,6 +2344,11 @@ textarea:focus { outline-offset: -3px; }
 .koGraphicCaption strong { font-weight: 650; }
 .koGraphicCaption + .koOverviewContent { height: auto; }
 /* Story KOs: a plain line under the card's name, and a grey KO line under the dialog title. */
+.koObjectShade > summary.hasMore .koShadeTitle { flex: 1 0 calc(100% - 16px); min-width: 0; color: #1d1d1f; font-size: 12px; font-weight: 650; }
+.koObjectShade > summary.hasMore strong.koShadeSubtitle { flex: 1 0 calc(100% - 16px); margin: -2px 0 0 16px; color: #6e6e73; font-size: 11px; font-weight: 400; }
+.koObjectShade > summary.hasMore .koShadeGraphic.koShadeStory.koShadeStory { margin-left: 16px; }
+.koObjectShade > summary.hasMore .koShadeMoreItems { justify-content: flex-start; margin-left: 16px; }
+.koObjectShade > summary.hasMore .koShadeMoreItems > .koShadeGraphic.koShadeGraphic { margin-left: 0; }
 .koObjectShade > summary .koShadeLine { flex: 1 0 calc(100% - 16px); margin-left: 16px; color: #6e6e73; font-size: 12px; font-weight: 400; line-height: 1.4; white-space: normal; }
 .koDialogSubtitle { margin: 2px 0 0; color: #6e6e73; font-size: 13px; font-weight: 500; }
 /* Story: first view, then everything else under "More about this". */
