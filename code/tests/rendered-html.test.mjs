@@ -92,14 +92,17 @@ test("ships a self-contained standalone HTML edition", async () => {
   assert.match(html, /openKnowledgeObjects\(\);updateHeader\(\)/);
   assert.match(html, /function openKnowledgeObjects\(\)/);
   assert.doesNotMatch(html, /openKnowledgeObjects\(1,"grid"\)/);
-  assert.match(html, /<details class="ko-object-shade" data-ko-object="\$\{objectId\}">/);
+  // Every card shares this tag; only a KO with a Story (CMS108) gets the aria-label naming its title and grey line.
+  assert.match(html, /<details class="ko-object-shade" data-ko-object="\$\{objectId\}"\$\{storyHeadingStandalone\(objectId\)\?` aria-label="\$\{escapeHtml\(\[objectName\(objectId\),storyHeadingStandalone\(objectId\)\.cardSubtitle\]\.filter\(Boolean\)\.join\(", "\)\)\}"`:""\}>/);
   assert.match(html, /class="facet-list ko-summary-facet-list"/);
   assert.match(html, /filesForObject\(objectId\)\.includes\("index\.html"\)\?\[\["Information Page","A fully metadata-driven overview"\]\]/);
   assert.match(html, /label==="Information Page"\?`<button type="button" class="ko-summary-specs-button" data-ko-information aria-label="Open /);
   assert.match(html, /workspace\.querySelectorAll\("\[data-ko-information\]"\)/);
   assert.match(html, /if\(objectId\)openEmbeddedInformationPage\(objectId\)/);
   assert.match(html, /\["Knowledge Elements",koKnowledgeElementCount\(objectId\)\]/);
-  assert.match(html, /\["Method",koMethod\(objectId\)\]/);
+  // The Method row: a KO whose metadata describes its method in plain words (CMS108) shows that line first and the
+  // technical value under it; any other KO (the workshop's four) shows the value alone, as before.
+  assert.match(html, /\(method=>method\.plain\?\["Method",method\.plain,method\.value\]:\["Method",method\.value\]\)\(koMethodParts\(objectId\)\)/);
   assert.match(html, />Overview<\/button>/);
   assert.match(html, />Logic<\/button>/);
   assert.doesNotMatch(html, />Picture<\/button>/);
