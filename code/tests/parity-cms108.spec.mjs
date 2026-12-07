@@ -591,6 +591,34 @@ for (const [edition, url] of [
     expect(pageErrors).toEqual([]);
   });
 
+  test(`${edition} the opened card's facts: Method reads its plain line first, the technical line under it; the other facts as before`, async ({ page }) => {
+    const pageErrors = [];
+    page.on("pageerror", (error) => pageErrors.push(error.message));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(url);
+    await page.waitForFunction(() => Boolean(window.FDOBench?.access));
+    await page.locator(":is(.koShadeTitle, .ko-shade-title)").click();
+    await expect(page.locator(":is(.koObjectShade, .ko-object-shade)")).toHaveAttribute("open", "");
+    const rows = page.locator(":is(.koSummaryFacetList, .ko-summary-facet-list) > :is(.facetRow, .facet-row)");
+    const facts = await rows.evaluateAll((items) => items.map((row) => [row.querySelector("strong").textContent, ...[...row.querySelectorAll(":scope > :is(.facetCopy, .facet-copy) > small")].map((small) => small.textContent)]));
+    expect(facts).toEqual([
+      ["Size", "103.2 MB"],
+      ["Knowledge Elements", "8"],
+      ["Method", "Counts hospital stays: of the adult stays checked, the share where clot prevention was given by the day after admission, or the chart recorded why not.", "Proportion measure (process type, population basis Encounter): CQL population criteria evaluated for each inpatient encounter"],
+      ["Interactive Notebooks", "0"],
+    ]);
+    // Both Method lines are the KO's "Computational method" entry (findability.metadata.txt): schema:description, then schema:value.
+    const method = rows.filter({ has: page.locator("strong", { hasText: /^Method$/ }) });
+    const [plain, technical] = [method.locator("small").nth(0), method.locator("small").nth(1)];
+    const style = (locator) => locator.evaluate((element) => { const css = getComputedStyle(element); return [css.color, css.fontSize].join(" | "); });
+    // The plain line keeps the facts' usual style; the technical line is smaller and lighter, under it.
+    expect(await style(plain)).toBe(await style(rows.first().locator("small")));
+    expect(await style(technical)).toBe("rgb(142, 142, 147) | 10px");
+    const [plainBox, technicalBox] = [await plain.boundingBox(), await technical.boundingBox()];
+    expect(technicalBox.y).toBeGreaterThanOrEqual(plainBox.y + plainBox.height - 0.5);
+    expect(Math.abs(technicalBox.x - plainBox.x)).toBeLessThanOrEqual(0.5);
+    expect(pageErrors).toEqual([]);
+  });
   test(`${edition} Start here shows CMS108 as a fraction and a result bar; 7, 28, 77, 33 and 110 open their test patients`, async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
